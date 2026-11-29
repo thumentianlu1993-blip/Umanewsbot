@@ -305,15 +305,23 @@ def _result_roster_mapping(
         .filter(event=event)
         .order_by("id")
     )
+    repair_enabled = settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED
+
+    def reject(reason, **details):
+        # 关闭开关时保留原 writer 的统一拒绝合同及其 parser 分类/退避。
+        if repair_enabled:
+            raise ResultRosterError(reason, **details)
+        return None
+
     if not runners or len(runners) != len(rows):
-        raise ResultRosterError("result_roster_count_mismatch", expected_count=len(runners), actual_count=len(rows))
+        return reject("result_roster_count_mismatch", expected_count=len(runners), actual_count=len(rows))
     for row in rows:
         if row["status"] not in _TERMINAL_RESULT_STATUSES:
-            raise ResultRosterError("result_runner_status_unresolved", number=row["number"], raw_status=row["raw_status"])
+            return reject("result_runner_status_unresolved", number=row["number"], raw_status=row["raw_status"])
     numbers = [r["number"] for r in rows if r["number"]]
     roster_numbers = [str(r.horse_number) for r in runners if r.horse_number]
-    if len(set(numbers)) != len(numbers) or len(set(roster_numbers)) != len(roster_numbers):
-        raise ResultRosterError("result_runner_identity_duplicate")
+    if repair_enabled and (len(set(numbers)) != len(numbers) or len(set(roster_numbers)) != len(roster_numbers)):
+        return reject("result_runner_identity_duplicate")
     from .result_runner_identity import reviewed_name_match, match_evidence
     def reviewed(runner, row):
         matched = reviewed_name_match(event=event, source=source, runner=runner, row=row, runners=runners, rows=rows)
@@ -336,17 +344,17 @@ def _result_roster_mapping(
         if not external_runner_id:
             continue
         if external_runner_id in direct:
-            raise ResultRosterError("result_runner_identity_duplicate")
+            return reject("result_runner_identity_duplicate")
         direct[external_runner_id] = runner
     assigned: set[int] = set()
     mapping: list[tuple[dict[str, Any], models.RaceEventRunner]] = []
     for row in rows:
-        if row["external_runner_id"].startswith("number:") and row["external_runner_id"] != "number:" + row["number"]:
-            raise ResultRosterError("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
+        if repair_enabled and row["external_runner_id"].startswith("number:") and row["external_runner_id"] != "number:" + row["number"]:
+            return reject("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         runner = direct.get(row["external_runner_id"])
-        if runner is not None and row["external_runner_id"].startswith("number:") and (
+        if repair_enabled and runner is not None and row["external_runner_id"].startswith("number:") and (
                 row["number"] != str(runner.horse_number)):
-            raise ResultRosterError("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
+            return reject("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         if (
             runner is not None
             and not runner_slot_identity_matches(
@@ -355,12 +363,12 @@ def _result_roster_mapping(
             )
             and not reviewed(runner, row)
         ):
-            raise ResultRosterError("result_runner_identity_name_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
+            return reject("result_runner_identity_name_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         if runner is None:
             number = str(row.get("number") or "").strip()
             name = _identity_text(row.get("horse_name"))
             if not number or not name:
-                raise ResultRosterError("result_runner_identity_unresolved")
+                return reject("result_runner_identity_unresolved")
             candidates = [
                 candidate
                 for candidate in runners
@@ -394,14 +402,14 @@ def _result_roster_mapping(
                 )
             ]
             if len(candidates) != 1:
-                raise ResultRosterError("result_runner_identity_unresolved")
+                return reject("result_runner_identity_unresolved")
             runner = candidates[0]
         if runner.pk in assigned:
-            raise ResultRosterError("result_runner_identity_unresolved")
+            return reject("result_runner_identity_unresolved")
         assigned.add(runner.pk)
         mapping.append((row, runner))
     if len(assigned) != len(runners):
-        raise ResultRosterError("result_runner_identity_unresolved")
+        return reject("result_runner_identity_unresolved")
     return tuple(mapping)
 
 
@@ -733,6 +741,7 @@ def apply_data_sync_result_observation(
                     "rejected", roster_reason, failure_context_sha256=failure_context,
                     failure_details={**roster_details, "source_key": source.source_key,
                         "recovery_action": "review_runner_identity" if "identity" in roster_reason else "verify_complete_roster"}
+                    if settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED else None
                 )
             existing_identities = list(
                 models.RaceEventParticipantSourceIdentity.objects.select_for_update()

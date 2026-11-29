@@ -14,3 +14,5 @@
 [Del Mar 11 月 28 日](https://www.dmtc.com/racing/results/2026-11-28)、
 [Del Mar 11 月 27 日](https://www.dmtc.com/racing/results/2026-11-27)。
 生产来源实际采用 DRF chart 与 Sporting Life 终报交叉核对，不能把 Del Mar 公网核对称为采集器原始响应。
+
+`flag-off-baseline.json` 是新增合成边界的入口收据，不是生产赛事原件：固定基线 `094750924e5c0cbd2004cc3d66c2f759de7d456a` 的 `server/` 经 `git archive` 导出，在独立 PostgreSQL 上加载本目录夹具后，分别构造 10 类输入、连续调用 3 次 `run_multisource_claim` 得到。候选关闭态须完整匹配该收据；其中 `row_number` 在解析后人为注入号码分歧，旧基线会接受并生成本地测试 publication，开启态必须拒绝。详见 `docs/changes/result-identity-pr1-20261130/compatibility.md`。

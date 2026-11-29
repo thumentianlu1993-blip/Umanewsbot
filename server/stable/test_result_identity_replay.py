@@ -289,7 +289,7 @@ class ResultIdentityReplayTests(TestCase):
     def test_repair_flag_off_preserves_strict_matching_then_on_replays(self):
         self.prepare(131)
         with override_settings(RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED=False):
-            self.assertEqual(self.run_claim()['reason'],'result_runner_identity_name_conflict')
+            self.assertEqual(self.run_claim()['reason'],'result_roster_incomplete')
             state=models.RaceEventLiveProviderCheckpoint.objects.get(tracking__event=self.event).failure_diagnostic
             self.assertNotIn('result_gate_sha256',state)
             self.assertEqual(self.event.results.count(),0)
@@ -299,6 +299,137 @@ class ResultIdentityReplayTests(TestCase):
         self.assertEqual(proof['method'],'reviewed_event_name_pair')
         self.assertEqual(proof['result_name'],'エシカルダイヤモン')
         self.assertEqual(proof['roster_name'],'エシカルダイヤモンド')
+
+
+@override_settings(**ResultIdentityReplayTests._overridden_settings)
+class ResultIdentityFlagCompatibilityTests(TestCase):
+    """固定生产等价基线的入口收据；变体是合成负例，不是线上观测。"""
+    setUp = ResultIdentityReplayTests.setUp
+    fetch = ResultIdentityReplayTests.fetch
+    prepare = ResultIdentityReplayTests.prepare
+    run_claim = ResultIdentityReplayTests.run_claim
+    cases = ('count', 'count_writer', 'name', 'unknown', 'duplicate_html', 'duplicate_identity',
+             'row_number', 'runner_number', 'duplicate_runner_number', 'normal')
+
+    def snapshot(self, kind, enabled):
+        from bs4 import BeautifulSoup
+        self.prepare(131)
+        # 消除已知短名差异，单独隔离被测试的故障。
+        self.event.runners.filter(horse_number='18').update(horse_name='エシカルダイヤモン')
+        if kind in ('count', 'count_writer'):
+            models.RaceEventRunner.objects.create(event=self.event, horse_number='19', horse_name='Extra Horse')
+        if kind == 'name':
+            self.event.runners.filter(horse_number='1').update(horse_name='Other Horse')
+        if kind == 'duplicate_identity':
+            self.event.runners.filter(horse_number='2').update(source_refs={'jra': 'number:1'})
+        if kind == 'runner_number':
+            self.event.runners.filter(horse_number='1').update(horse_number='99')
+        if kind == 'duplicate_runner_number':
+            self.event.runners.filter(horse_number='1').update(horse_number='2')
+        fetch = self.fetch
+        def changed_page(url, **kwargs):
+            page = fetch(url, **kwargs)
+            if kind not in ('unknown', 'duplicate_html'):
+                return page
+            soup = BeautifulSoup(page, 'html.parser')
+            rows = soup.select('tbody > tr')
+            if kind == 'unknown':
+                rows[-1].select_one('.place').string = '未確認'
+            else:
+                rows[-1].select_one('.num').string = rows[0].select_one('.num').get_text()
+            return str(soup)
+        def changed_value(**kwargs):
+            value = fetch_bound_observation(**kwargs)
+            if kind == 'count_writer':
+                value['roster_complete'] = True
+                value['result_phase'] = 'official'
+            if kind == 'row_number':
+                # parser 之后注入号码/来源 ID 分歧，以覆盖 writer 的校验。
+                next(r for r in value['roster'] if r['number'] == '1')['number'] = '99'
+            return value
+        snapshots = []
+        with patch.object(self, 'fetch', side_effect=changed_page), \
+                patch('stable.services.race_data_source_adapters.fetch_bound_observation', side_effect=changed_value):
+            for active in enabled if isinstance(enabled, tuple) else (enabled,) * 3:
+                with override_settings(RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED=active):
+                    result = self.run_claim()
+                checkpoint = models.RaceEventLiveProviderCheckpoint.objects.get(tracking__event=self.event)
+                tracking = models.RaceEventLiveTracking.objects.get(event=self.event)
+                state = checkpoint.failure_diagnostic
+                self.event.refresh_from_db()
+                snapshots.append({
+                    'processed': result['processed'], 'reason': result.get('reason', ''),
+                    'diagnostic': {k: state.get(k) for k in ('reason', 'category', 'fault', 'needs_attention',
+                        'attempts', 'category_attempts', 'repeated_content')},
+                    'circuit_reason': checkpoint.circuit_reason,
+                    'failures': checkpoint.consecutive_failures,
+                    'tracking_failures': tracking.consecutive_failures,
+                    'next_poll_seconds': (checkpoint.next_poll_at-NOW).total_seconds() if checkpoint.next_poll_at else None,
+                    'tracking_next_poll_seconds': (tracking.next_poll_at-NOW).total_seconds() if tracking.next_poll_at else None,
+                    'results': self.event.results.count(),
+                    'confirmed': self.event.result_confirmed_at is not None,
+                    'revisions': models.RaceEventRevision.objects.filter(event=self.event).count(),
+                    'publications': models.RaceEventRevisionPublication.objects.filter(revision__event=self.event).count(),
+                    'alerts': list(models.RaceLiveAlertIncident.objects.values_list('alert_type', 'status')),
+                })
+                if not active:
+                    self.assertNotIn('result_gate_sha256', state)
+                    self.assertNotIn('result_gate_details', state)
+        return snapshots
+
+    def test_flag_off_matches_production_equivalent_baseline(self):
+        from django.db import transaction
+        expected = json.loads((ROOT / 'flag-off-baseline.json').read_text())
+        actual = {}
+        for kind in self.cases:
+            with transaction.atomic():
+                actual[kind] = self.snapshot(kind, False)
+                transaction.set_rollback(True)
+        print('FLAG_OFF_RECEIPT=' + json.dumps(actual, ensure_ascii=False, sort_keys=True))
+        self.assertEqual(actual, expected)
+
+
+    def test_flag_on_keeps_new_diagnostics_and_blocks_synthetic_number_conflict(self):
+        from django.db import transaction
+        baseline = json.loads((ROOT / 'flag-off-baseline.json').read_text())
+        changes = {
+            'count_writer': ('result_roster_count_mismatch', 'parser', 0),
+            'name': ('result_runner_identity_name_conflict', 'identity', 0),
+            'unknown': ('result_runner_status_unresolved', 'parser', 1),
+            'duplicate_identity': ('result_runner_identity_duplicate', 'identity', 0),
+            'row_number': ('result_runner_identity_number_conflict', 'identity', 0),
+        }
+        actual = {}
+        for kind in self.cases:
+            with transaction.atomic():
+                actual[kind] = self.snapshot(kind, True)
+                transaction.set_rollback(True)
+            expected = deepcopy(baseline[kind])
+            if kind in changes:
+                reason, category, revisions = changes[kind]
+                for attempt, row in enumerate(expected, 1):
+                    row.update(processed=False, reason=reason, circuit_reason=reason,
+                        failures=attempt, tracking_failures=attempt, results=0, confirmed=False,
+                        publications=0, revisions=revisions,
+                        next_poll_seconds=3600 if category == 'identity' or attempt > 1 else 900,
+                        tracking_next_poll_seconds=3600 if category == 'identity' or attempt > 1 else 900)
+                    row['diagnostic'].update(reason=reason, category=category, fault=True,
+                        needs_attention=category == 'identity' or attempt == 3,
+                        attempts=attempt, category_attempts=attempt, repeated_content=attempt > 1)
+            with self.subTest(kind=kind):
+                self.assertEqual(actual[kind], expected)
+        print('FLAG_ON_RECEIPT=' + json.dumps(actual, ensure_ascii=False, sort_keys=True))
+
+    def test_switch_off_discards_semantic_gate_and_resumes_legacy_retry(self):
+        actual = self.snapshot('name', (True, False, False, False))
+        self.assertEqual(actual[0]['reason'], 'result_runner_identity_name_conflict')
+        self.assertTrue(actual[0]['diagnostic']['needs_attention'])
+        baseline = json.loads((ROOT / 'flag-off-baseline.json').read_text())['name']
+        for index, (row, expected) in enumerate(zip(actual[1:], baseline), 1):
+            # 已有累计故障保留；错误码/分类改变后，内容次数及 parser 告警阈值重新计数。
+            expected['failures'] = expected['tracking_failures'] = index + 1
+            self.assertEqual(row, expected)
+        print('FLAG_ROLLBACK_RECEIPT=' + json.dumps(actual, ensure_ascii=False, sort_keys=True))
 
 
 from django.test import TransactionTestCase

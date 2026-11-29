@@ -1078,7 +1078,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             result_gate_details = projected.failure_details or {}
             if not complete_result:
                 unknown = next((r for r in value['roster'] if r.get('status') == 'unknown'), None)
-                if unknown:
+                if unknown and settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED:
                     result_gate_sha256 = parsed_gate_sha256
                     result_gate_details = {'number': unknown.get('number', ''),
                         'raw_status': str(unknown.get('raw_status', ''))[:64],
