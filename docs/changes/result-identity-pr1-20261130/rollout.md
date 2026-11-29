@@ -10,4 +10,4 @@
 
 原 11 月 22 日监测、证据和游标未操作。PR 2 的京都/Golden Rod/Clark/Seabiscuit、PR 3 的 AI 均未启动。
 
-实现提交 `705d18f9b46089baef659ae8966292abc58a1c81`；246 项 PostgreSQL 回归及 28 项工具契约通过，证据见 [验证收据](validation.md)。
+返修实现提交 `529c4bf634e55ecebdfe0ec8a3010ecfcddec5e8`；249 项 PostgreSQL 回归通过，零跳过。首版 28 项工具契约结果保留（本轮工具未改）；证据见 [验证收据](validation.md)。

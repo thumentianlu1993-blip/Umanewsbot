@@ -1,5 +1,25 @@
 # 本地候选验证收据
 
+## Dot finding 返修候选（2026-11-30）
+
+- 返修实现提交：`529c4bf634e55ecebdfe0ec8a3010ecfcddec5e8`；tree：`23bb14ca27386c64fe421c1bc6180464291cdf3f`。
+- 该提交修复关闭态兼容性；首版候选 `f89468fadeef9f12648f6122ab9d66dc6c142abc` 已经 Dot 独立核对，并因该 finding 暂未放行。当前等待原 reviewer 复审。
+- 最终实现/测试文件在回归结束后未改变；随后仅补本文及交付文档收据。
+- 固定基线 `094750924e5c0cbd2004cc3d66c2f759de7d456a` 导出运行，关闭态 10 类输入 × 3 次与基线完整一致；开启态 30 次及开启后关闭 4 次通过。边界与命令见 [compatibility.md](compatibility.md)。
+- 249 项 PostgreSQL 相关回归通过（含 19 项专用回放），零跳过。四场分别 18/9/9/6 条、退赛 0/2/1/1，幂等和同 claim 并发保持通过。首版 28 项工具契约结果仍保留，本次未改工具/范围配置，未重复运行。
+- `git diff --check` 通过；没有推送、合并、部署或生产写入，PR 2 未开始。没有独立复审通过、远端 CI 或生产开关切换验收结论。
+
+|文件|结果|SHA-256|
+|---|---|---|
+|`compat-baseline-final.log`|生产等价基线：1 项，10 类/30 次入口通过|`d511200ecc8d51630920de32aa5537bacf414b502d38b503311c953cdaa3391e`|
+|`compat-red.log`|返修前关闭态合同：1 项真实 failure|`83e24a4c16e365004aee22487f43b995fd2786d6217a8b683d1c69c9a81563f2`|
+|`compat-targeted-green.log`|19 项专用测试通过，0 skipped|`0201cbf15e7d76eaaccd95432d9aa2b873822d8bf45bbd694ad10cfaab280803`|
+|`compat-regression.log`|249 项 PostgreSQL 回归通过，0 skipped，59.373s|`0a57cd5fb3e501464293313c521c184885e44ed2d61c55b3ea0fae201638a538`|
+
+日志根目录同下。RED 日志中完整 `FLAG_OFF_RECEIPT` 与基线收据不同，GREEN 中相同；最初基线探针用空期望对象提取收据的失败不计入产品 RED。关闭态恢复旧 writer 对解析后人工注入号码分歧的接受行为，该例不冒充“所有负例无发布”；开启态拒绝，具体限制已写入 rollout。
+
+## 首版候选历史收据
+
 - 实现提交：`705d18f9b46089baef659ae8966292abc58a1c81`。
 - 实现 tree：`92d12eb1e03e1beea1da36ddbe8defeea7b723fa`。
 - 基线：`094750924e5c0cbd2004cc3d66c2f759de7d456a`；与生产 `071d920b` 完整 tree 相同。
@@ -7,7 +27,7 @@
 - 实现提交后应用、测试、夹具及设置未变；随后的提交只补本阶段文档。
 - 结果：246 项 PostgreSQL 回归零跳过通过，其中本轮专用回放 16 项；另外 28 项测试工具契约通过。
 - `git diff --check` 通过；新增 hydration JSON 中未发现非空凭据类字段。此项为本机定向自检，不称为独立安全审查。
-- 当前为本地审阅候选；Dot 独立 review、远端 CI、推送、合并、部署和生产验收均未完成。
+- 首版交付时为本地审阅候选；当时 Dot 独立 review、远端 CI、推送、合并、部署和生产验收均未完成，后续 finding 与返修以上节为准。
 
 ## 原始日志定位与摘要
 
