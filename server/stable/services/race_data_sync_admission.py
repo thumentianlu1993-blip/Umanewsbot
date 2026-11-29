@@ -193,8 +193,12 @@ def validate_data_sync_lifecycle_admission(
 
 
 def validate_multisource_admission(
-    *, event_id, now, capability=None, binding_id=None, policy=None, lock=False
+    *, event_id, now, capability=None, binding_id=None, policy=None, lock=False,
+    _read_state=None,
 ):
+    # 批量只读报告共享同一准入逻辑；所有写端仍重读当前数据库并加锁。
+    if lock and _read_state is not None:
+        raise ValueError("locked_admission_requires_current_rows")
     from stable.services.race_data_source_adapters import (
         load_multisource_policy,
         canonical_sha,
@@ -221,6 +225,9 @@ def validate_multisource_admission(
         from stable.services.race_data_sync_enrollment import _lock_multisource_event
 
         event, lifecycle = _lock_multisource_event(event_id)
+    elif _read_state is not None:
+        event = _read_state['event']
+        lifecycle = _read_state['lifecycle']
     else:
         event = models.RaceEvent.objects.filter(pk=event_id).first()
         lifecycle = models.RaceEventLifecycleControl.objects.filter(
@@ -238,18 +245,19 @@ def validate_multisource_admission(
         or lifecycle.mode != "enforce"
     ):
         return _deny("lifecycle_control_off")
-    if models.RaceEventLifecycleEnforceMembership.objects.filter(
+    legacy_active = _read_state['legacy_active'] if _read_state is not None else models.RaceEventLifecycleEnforceMembership.objects.filter(
         event_id=event_id,
         state="active",
         registry__state="active",
         registry__is_active=True,
         registry__runtime_valid_until__gt=now,
-    ).exists():
+    ).exists()
+    if legacy_active:
         return _deny("lifecycle_authority_conflict")
-    projection = models.RaceEventProjectionControl.objects.filter(
-        event_id=event_id
-    ).first()
-    enrollment = models.RaceDataSyncEnrollment.objects.filter(event_id=event_id).first()
+    projection = (_read_state['projection'] if _read_state is not None else
+                  models.RaceEventProjectionControl.objects.filter(event_id=event_id).first())
+    enrollment = (_read_state['enrollment'] if _read_state is not None else
+                  models.RaceDataSyncEnrollment.objects.filter(event_id=event_id).first())
     if (
         not enrollment
         or enrollment.authority_version != 2
@@ -281,7 +289,7 @@ def validate_multisource_admission(
     }
     if lifecycle.manifest_data.get("race_data_sync_v2") != expected:
         return _deny("lifecycle_evidence_drift")
-    keys = list(
+    keys = _read_state['identity_keys'] if _read_state is not None else list(
         models.RaceEventIdentityKey.objects.filter(event_id=event_id)
         .order_by("namespace", "key_sha256")
         .values("namespace", "key_sha256", "key_payload")
@@ -300,7 +308,7 @@ def validate_multisource_admission(
                 or aware(alternate.get("expires_at")) <= now
             ):
                 return _deny("binding_not_selected")
-    bindings = list(
+    bindings = _read_state['bindings'] if _read_state is not None else list(
         enrollment.source_bindings.select_related("source_identity")
         .filter(state="active")
         .order_by("pk")

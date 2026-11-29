@@ -79,9 +79,26 @@ def drf_directory(raw):
     return rows
 
 
-def select_chart(target, directory):
+# 当前同场终报原件证明的赞助全称；仅恢复模式使用，绝不全局去赞助词或模糊匹配。
+# 来源 URL/原件 SHA 及短名赛程证据见 result-coverage-pr2-20261130/evidence_matrix.md。
+_EVIDENCED_RESULT_TITLES = {
+    ('CD', '2026-11-28', 'G2', 'GOLDEN ROD S.'): {
+        'Fasig-Tipton Golden Rod S (G2)', 'Fasig-tipton Golden Rod Stakes'},
+    ('CD', '2026-11-27', 'G2', 'CLARK S.'): {
+        'Clark S. Presented by Norton Healthcare(G2)', 'Clark S. Presented By Norton Healthcare'},
+}
+
+
+def _evidenced_result_title(target, title):
+    allowed = _EVIDENCED_RESULT_TITLES.get((target['venue'], target['local_date'],
+        target['grade'], target['race_name']), ())
+    return title.casefold() in {name.casefold() for name in allowed}
+
+
+def select_chart(target, directory, *, recover_missing=False):
     found = [r for r in directory if r['date'] == target['local_date'] and r['track'] == target['venue']
-             and race_key(r['name']) == race_key(target['race_name'])]
+             and (race_key(r['name']) == race_key(target['race_name'])
+                  or recover_missing and _evidenced_result_title(target, r['name']))]
     if not found:
         raise ValueError('not_published')
     if target.get('source_race_id'):
@@ -106,7 +123,7 @@ def sl_result_url(raw, identity):
     return matches[0] if matches else None
 
 
-def chart_from_final_summary(target, raw, *, missing_reason="not_published"):
+def chart_from_final_summary(target, raw, *, missing_reason="not_published", recover_missing=False):
     """DRF月目录已上架、汇总页未更新时，以独立终报确定唯一单场身份。"""
     matches = []
     for meeting in next_data(raw)['meetings']:
@@ -117,7 +134,8 @@ def chart_from_final_summary(target, raw, *, missing_reason="not_published"):
             continue
         for summary in meeting['races']:
             name = re.fullmatch(r'Race ([1-9][0-9]*) - (.+?) - Grade ([123])', summary['name'])
-            if not name or race_key(re.sub(r' Stakes$', ' S', name[2], flags=re.I)) != race_key(target['race_name']):
+            if not name or not (race_key(re.sub(r' Stakes$', ' S', name[2], flags=re.I)) == race_key(target['race_name'])
+                    or recover_missing and _evidenced_result_title(target, name[2])):
                 continue
             matches.append((parent, summary, name))
     if not matches:
@@ -254,14 +272,15 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 pending.append(dict(target, status='scheduled'))
                 continue
             try:
-                identity = select_chart(target, directory)
+                identity = select_chart(target, directory, recover_missing=recover_missing)
             except ValueError as exc:
                 if str(exc) != 'not_published':
                     raise
                 try:
                     identity, day_doc = read_parse(SL_INDEX + target['local_date'],
                         lambda raw: chart_from_final_summary(target, raw,
-                            missing_reason='us_result_path_unresolved' if recover_missing else 'not_published'))
+                            missing_reason='us_result_path_unresolved' if recover_missing else 'not_published',
+                            recover_missing=recover_missing))
                     identity_doc = day_doc
                 except ValueError as missing:
                     if not recover_missing or str(missing) != 'us_result_path_unresolved':

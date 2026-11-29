@@ -519,14 +519,26 @@ def discover_uk_pre_race_task() -> dict:
 
 @shared_task
 def discover_future_race_data_sync_task() -> dict:
+    coverage = None
+    recovery_enabled = getattr(settings, 'RACE_DATA_RESULT_RECOVERY_ENABLED', False)
+    if recovery_enabled or getattr(settings, 'RACE_DATA_RESULT_COVERAGE_SHADOW_ENABLED', False):
+        from stable.services.result_coverage import run_periodic_result_coverage
+        coverage = run_periodic_result_coverage(now=timezone.now())
     if not getattr(settings, "RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED", False):
-        return _discover_future_race_data_sync_legacy_task()
+        legacy = _discover_future_race_data_sync_legacy_task()
+        return {**legacy, 'result_coverage': coverage} if coverage is not None else legacy
     from stable.services.race_data_sync_enrollment import discover_multisource_events
 
-    result = discover_multisource_events(now=timezone.now())
+    if coverage is not None and recovery_enabled:
+        consumed = coverage.get('recovery', {}).get('attempted', 0) + len(coverage.get('repairs', []))
+        result = discover_multisource_events(now=timezone.now(), max_events=max(0, 20 - consumed),
+            exclude_result_recovery_window=True)
+    else:
+        result = discover_multisource_events(now=timezone.now())
     # Legacy enrollment and candidate refresh remain independent of v2 policy availability.
     legacy = _discover_future_race_data_sync_legacy_task()
-    return {**legacy, "multisource": result}
+    result = {**legacy, "multisource": result}
+    return {**result, 'result_coverage': coverage} if coverage is not None else result
 
 
 def _discover_future_race_data_sync_legacy_task() -> dict:

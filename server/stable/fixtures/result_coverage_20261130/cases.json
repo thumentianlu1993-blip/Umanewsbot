@@ -1,0 +1,311 @@
+[
+  {
+    "id": 130,
+    "name": "ラジオNIKKEI杯京都2歳ステークス",
+    "country_region": "japan",
+    "racecourse": "京都",
+    "venue": "kyoto",
+    "timezone_name": "Asia/Tokyo",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T15:40:00+09:00",
+    "url": "https://www.jra.go.jp/datafile/seiseki/replay/2026/107.html",
+    "scratches": 1,
+    "official_basis": "JRA full result table; local roster scaffold derived from this table, not historical racecard",
+    "expected": [
+      {
+        "horse_number": "6",
+        "horse_name": "ゴールデンプロミス",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "ノヴァヴェローチェ",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "ショウナンバトレニ",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "シャローチャンプ",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "ポルトブルー",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "アーケントレイル",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "ドラゴンバルド",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "エトワールハマー",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "フェイマスジャズ",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "サノノキセキ",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "ネーロノワール",
+        "status": "scratched",
+        "position": null
+      }
+    ]
+  },
+  {
+    "id": 587,
+    "name": "GOLDEN ROD S.",
+    "country_region": "united_states",
+    "racecourse": "Churchill Downs",
+    "venue": "CD",
+    "timezone_name": "America/New_York",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T17:25:00-05:00",
+    "scratches": 1,
+    "official_basis": "Churchill Downs release full order plus Breezy scratched; DRF chart confirms, program numbers independently read from Sporting Life JSON",
+    "expected": [
+      {
+        "horse_number": "1",
+        "horse_name": "Spectacular Sam",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Stand By Me",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Tiger Baby",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Wharfie",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Juana Margarita",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Dazzling",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Tulsi",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Breezy",
+        "status": "scratched",
+        "position": null
+      }
+    ]
+  },
+  {
+    "id": 593,
+    "name": "CLARK S.",
+    "country_region": "united_states",
+    "racecourse": "Churchill Downs",
+    "venue": "CD",
+    "timezone_name": "America/New_York",
+    "date": "2026-11-27",
+    "race_datetime": "2026-11-27T17:54:00-05:00",
+    "scratches": 1,
+    "official_basis": "DRF full result chart and scratch Chunk of Gold; program numbers independently read from Sporting Life JSON, not chart PP",
+    "expected": [
+      {
+        "horse_number": "9",
+        "horse_name": "Bracket Buster",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Caldera",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Dragoon Guard",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "This Is Uscar",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Leading Change",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Who Dey",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Willy D's",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "Original Sin",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Iron Dome",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "Sir Greylind",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "Chunk Of Gold",
+        "status": "scratched",
+        "position": null
+      }
+    ]
+  },
+  {
+    "id": 604,
+    "name": "SEABISCUIT H.",
+    "country_region": "united_states",
+    "racecourse": "Del Mar",
+    "venue": "DMR",
+    "timezone_name": "America/Los_Angeles",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T16:35:00-08:00",
+    "scratches": 1,
+    "official_basis": "Del Mar official full order and scratch Timayyyy, DRF chart; program numbers independently read from Sporting Life JSON; country suffixes preserved in original",
+    "expected": [
+      {
+        "horse_number": "1",
+        "horse_name": "Souper Forces",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Silius",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "Cabo Spirit",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "Namaron",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Astronomer",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "King Of Gosford",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "Call Sign Seven",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Almendares",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Artislas",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Horco Molle",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Lonesome Stew",
+        "status": "finished",
+        "position": 11
+      },
+      {
+        "horse_number": "12",
+        "horse_name": "Timayyyy",
+        "status": "scratched",
+        "position": null
+      }
+    ]
+  }
+]

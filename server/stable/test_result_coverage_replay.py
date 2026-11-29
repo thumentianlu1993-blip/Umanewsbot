@@ -252,7 +252,7 @@ class ResultCoverageReplayTests(TestCase):
         models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event).delete()
         self.assertEqual(self.report()['entries'][0]['gap'],'scheduling_incomplete')
         from stable.services.result_coverage import build_result_coverage
-        with patch('stable.services.result_coverage.load_multisource_policy',side_effect=ValueError('expired')):
+        with patch('stable.services.race_data_source_adapters.load_multisource_policy',side_effect=ValueError('expired')):
             result=build_result_coverage(now=NOW)
         self.assertEqual((result['total'],result['entries'][0]['event_id']),(1,599))
         self.assertEqual(result['entries'][0]['reason'],'multisource_policy_unavailable')
@@ -396,6 +396,26 @@ class ResultCoverageConcurrentTests(TransactionTestCase):
         self.assertEqual(self.event.results.count(),0)
         self.assertFalse(models.RaceEventRevisionPublication.objects.filter(revision__event=self.event).exists())
 
+    @override_settings(RACE_DATA_SYNC_FUTURE_DISCOVERY_ENABLED=False)
+    def test_two_periodic_workers_restore_one_owned_missing_checkpoint(self):
+        self.prepare(599)
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').delete()
+        barrier=Barrier(2)
+        def run():
+            close_old_connections()
+            try:
+                from stable.tasks import discover_future_race_data_sync_task
+                barrier.wait(timeout=10)
+                return discover_future_race_data_sync_task()['result_coverage']
+            finally:connections.close_all()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=[f.result(timeout=30) for f in [pool.submit(run),pool.submit(run)]]
+        self.assertEqual(models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').count(),1)
+        self.assertEqual(sum(r['action']=='checkpoint_restored' for o in outcomes for r in o['repairs']),1)
+        self.assertEqual(self.event.results.count(),0)
+        print('PR2_CONCURRENT_CHECKPOINT_RECEIPT='+json.dumps([o['repairs'] for o in outcomes],sort_keys=True))
+
+
 
 @skipUnless(connection.vendor == 'postgresql','requires PostgreSQL concurrency')
 @override_settings(**ResultSnapshotRecoveryTests._overridden_settings)
@@ -431,3 +451,205 @@ class ResultSnapshotConcurrentTests(TransactionTestCase):
         self.assertEqual(self.reserve.call_count,2)
         row=models.RaceDataSnapshotLease.objects.get(cache_key=control.build_snapshot_cache_key(**self.kw))
         self.assertEqual((row.lease_generation,row.state,row.error_code),(2,'complete',''))
+
+
+@override_settings(**{**ResultCoverageReplayTests._overridden_settings,
+                     'RACE_DATA_SYNC_FUTURE_DISCOVERY_ENABLED':False})
+class ResultCoveragePeriodicTests(TestCase):
+    setUp = ResultCoverageReplayTests.setUp
+    fetch = ResultCoverageReplayTests.fetch
+    prepare = ResultCoverageReplayTests.prepare
+    run_claim = ResultCoverageReplayTests.run_claim
+    unenroll = ResultCoverageReplayTests.unenroll
+
+    def cycle(self, now=NOW):
+        from stable.tasks import discover_future_race_data_sync_task
+        with patch('django.utils.timezone.now',return_value=now):
+            return discover_future_race_data_sync_task()
+
+    @override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False,
+                       RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=False)
+    def test_actual_periodic_shadow_entry_never_writes_or_fetches(self):
+        from django.db import connection
+        self.unenroll()
+        def readonly(execute,sql,params,many,context):
+            self.assertNotRegex(sql.lower(),r'^\s*(insert|update|delete|alter|create)\b')
+            return execute(sql,params,many,context)
+        with connection.execute_wrapper(readonly):
+            result=self.cycle()
+        self.assertEqual(result['result_coverage']['mode'],'shadow')
+        self.assertEqual(result['result_coverage']['entries'][0]['event_id'],599)
+        self.assertEqual(self.event.results.count(),0)
+
+    @override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False,
+                       RACE_DATA_RESULT_COVERAGE_SHADOW_ENABLED=False,
+                       RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=False)
+    def test_both_off_preserve_actual_task_result_and_no_extra_queries(self):
+        with self.assertNumQueries(0):
+            self.assertEqual(self.cycle(),{'enabled':False,'status':'disabled'})
+
+    @override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False,
+                       RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=False)
+    def test_known_clock_t15_first_check_t30_triage_not_start_time(self):
+        self.unenroll()
+        start=NOW-timedelta(minutes=14)
+        self.event.race_datetime=start;self.event.save()
+        self.assertEqual(self.cycle()['result_coverage']['entries'],[])
+        first=self.cycle(start+timedelta(minutes=15))['result_coverage']['entries'][0]
+        self.assertEqual((first['checkpoint'],first['triage']),('T+15',''))
+        late=self.cycle(start+timedelta(minutes=30))['result_coverage']['entries'][0]
+        self.assertEqual((late['checkpoint'],late['triage']),('T+30','registration_missing'))
+
+    def test_existing_owned_missing_checkpoint_is_restored_once_then_normal_task_claims(self):
+        self.prepare(599)
+        enrollment=models.RaceDataSyncEnrollment.objects.get(event=self.event)
+        before=(enrollment.enrollment_generation,enrollment.source_set_digest)
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').delete()
+        result=self.cycle()['result_coverage']
+        self.assertEqual(result['repairs'][0]['action'],'checkpoint_restored')
+        self.assertEqual(self.event.results.count(),0)
+        self.cycle()
+        self.assertEqual(models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').count(),1)
+        enrollment.refresh_from_db()
+        self.assertEqual((enrollment.enrollment_generation,enrollment.source_set_digest),before)
+        from stable.tasks import select_due_race_data_sync_task
+        with patch('stable.tasks.sync_race_event_provider_task.apply_async') as dispatch, self.captureOnCommitCallbacks(execute=True):
+            selected=select_due_race_data_sync_task()
+        self.assertEqual(selected['claimed'],1)
+        self.assertEqual(dispatch.call_args.kwargs['kwargs']['event_id'],599)
+
+    def test_partial_rows_do_not_mask_failed_collection_as_ingested(self):
+        self.prepare(599);self.assertTrue(self.run_claim()['processed'])
+        self.event.results.filter(horse_number='1').update(is_confirmed=False)
+        self.event.result_confirmed_at=None;self.event.save()
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event).update(
+            consecutive_failures=1,failure_diagnostic={'category':'network','fault':True})
+        from stable.services.result_coverage import build_result_coverage
+        row=build_result_coverage(now=NOW,policy=self.policy)['entries'][0]
+        self.assertEqual(row['gap'],'scheduled_failed')
+        self.assertFalse(row['layers']['formal']['complete'])
+        self.assertFalse(row['layers']['public']['visible'])
+
+    def add_event(self, event_id, priority='P2'):
+        return models.RaceEvent.objects.create(id=event_id, year=2026, slug=f'cycle-{event_id}',
+            original_name=f'Other race {event_id}', country_region=self.event.country_region,
+            racecourse=self.event.racecourse, local_date=self.event.local_date,
+            timezone_name=self.event.timezone_name, race_datetime=self.event.race_datetime,
+            status='running', visibility_status='published', priority=priority)
+
+    def test_priority_batch_rotates_and_unselected_event_is_untouched(self):
+        self.unenroll()
+        high=self.add_event(60001,'P0');middle=self.add_event(60002,'P1')
+        original=models.RaceEvent.objects.get(pk=599).source_refs
+        with patch('stable.services.result_coverage.CYCLE_BATCH_SIZE',2), patch(
+                'stable.services.race_data_source_adapters.fetch_bound_observation',side_effect=OSError('snapshot_fetch_failed')) as fetch:
+            first=self.cycle()['result_coverage']
+            self.assertEqual([r['event_id'] for r in first['entries']],[high.pk,middle.pk])
+            self.assertEqual((first['recovery']['attempted'],fetch.call_count),(2,2))
+            self.assertEqual(models.RaceEvent.objects.get(pk=599).source_refs,original)
+            second=self.cycle(NOW+timedelta(minutes=10))['result_coverage']
+            self.assertIn(599,[r['event_id'] for r in second['entries']])
+        self.assertEqual(models.RaceEventResult.objects.count(),0)
+        print('PR2_PERIODIC_BUDGET_RECEIPT='+json.dumps({'first':first,'second':second},sort_keys=True))
+
+    @override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False,
+                       RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=False)
+    def test_readonly_page_bounds_queries_and_does_not_scan_all_history(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.unenroll()
+        for event_id in range(60001,60026):
+            self.add_event(event_id)
+        ancient=self.add_event(60030)
+        ancient.local_date-=timedelta(days=20);ancient.save()
+        with CaptureQueriesContext(connection) as queries:
+            report=self.cycle()['result_coverage']
+        self.assertEqual(report['window_total'],26)
+        self.assertLessEqual(report['total'],20)
+        self.assertLessEqual(len(queries),18)
+        self.assertNotIn(ancient.pk,[r['event_id'] for r in report['entries']])
+        print('PR2_SHADOW_QUERY_RECEIPT='+json.dumps({'query_count':len(queries),'window_total':26,'page_rows':report['total']}))
+
+    def test_active_claim_and_owner_drift_do_not_restore_checkpoint(self):
+        self.prepare(599)
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event).delete()
+        tracking=models.RaceEventLiveTracking.objects.get(event=self.event)
+        tracking.active_attempt_token='other-worker';tracking.claim_expires_at=NOW+timedelta(minutes=2);tracking.save()
+        self.assertEqual(self.cycle()['result_coverage']['repairs'],[])
+        tracking.active_attempt_token='';tracking.claim_expires_at=None;tracking.save()
+        models.RaceEventProjectionControl.objects.filter(event=self.event).update(owner_generation=99)
+        self.assertEqual(self.cycle()['result_coverage']['repairs'],[])
+        self.assertFalse(models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event).exists())
+
+    def test_unknown_time_provisional_discovery_does_not_register(self):
+        self.unenroll(no_roster=True)
+        self.event.race_datetime=None;self.event.local_start_time=None;self.event.save()
+        from stable.services import race_data_source_adapters as adapters
+        real=adapters.fetch_bound_observation
+        def unfinished(**kwargs):
+            value=real(**{**kwargs,'fetcher':self.fetch})
+            value['result_phase']='provisional';value['roster_complete']=False
+            return value
+        with patch.object(adapters,'fetch_bound_observation',side_effect=unfinished):
+            report=self.cycle()['result_coverage']
+        self.assertEqual(report['recovery']['outcomes'][0]['sources'][0]['reason'],'not_published')
+        self.assertFalse(models.RaceDataSyncEnrollment.objects.filter(event=self.event).exists())
+        self.assertEqual(self.event.results.count(),0)
+
+    def test_periodic_t30_does_not_bypass_provider_retry_after(self):
+        self.unenroll()
+        self.event.race_datetime=NOW-timedelta(minutes=15);self.event.save()
+        error=ValueError('http_429');error.retry_after=NOW+timedelta(hours=2)
+        with patch('stable.services.race_data_source_adapters.fetch_bound_observation',side_effect=error) as fetch:
+            first=self.cycle()['result_coverage']
+            late=self.cycle(NOW+timedelta(minutes=15))['result_coverage']
+            self.assertEqual(fetch.call_count,1)
+        state=models.RaceEvent.objects.get(pk=599).source_refs['source_discovery_v2']
+        self.assertGreaterEqual(state['next_poll_at'],error.retry_after.isoformat())
+        self.assertEqual(self.event.results.count(),0)
+        print('PR2_PERIODIC_RETRY_RECEIPT='+json.dumps({'first':first,'t30':late,'next_poll_at':state['next_poll_at']},sort_keys=True))
+
+    def test_recovery_task_waits_until_t15_then_rechecks_at_t30(self):
+        self.unenroll()
+        start=NOW-timedelta(minutes=14)
+        self.event.race_datetime=start;self.event.save()
+        with patch('stable.services.race_data_source_adapters.fetch_bound_observation',
+                   side_effect=OSError('snapshot_fetch_failed')) as fetch:
+            early=self.cycle()['result_coverage']
+            self.assertEqual((early['entries'],fetch.call_count),([],0))
+            first=self.cycle(start+timedelta(minutes=15))['result_coverage']
+            self.assertEqual((first['recovery']['attempted'],fetch.call_count),(1,1))
+            self.cycle(start+timedelta(minutes=25))
+            self.assertEqual(fetch.call_count,1)
+            late=self.cycle(start+timedelta(minutes=30))['result_coverage']
+            self.assertEqual((late['recovery']['attempted'],fetch.call_count),(1,2))
+            self.assertEqual(late['entries'][0]['triage'],'discovery_network_retry')
+        self.assertFalse(models.RaceDataSyncEnrollment.objects.filter(event=self.event).exists())
+        self.assertEqual(self.event.results.count(),0)
+        print('PR2_T15_T30_RECOVERY_RECEIPT='+json.dumps({'first':first,'t30':late},sort_keys=True))
+
+    def test_restored_checkpoint_keeps_tracking_not_before_boundary(self):
+        self.prepare(599)
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').delete()
+        not_before=NOW+timedelta(hours=2)
+        models.RaceEventLiveTracking.objects.filter(event=self.event).update(next_poll_at=not_before,consecutive_failures=1)
+        self.assertEqual(self.cycle()['result_coverage']['repairs'][0]['action'],'checkpoint_restored')
+        cp=models.RaceEventLiveProviderCheckpoint.objects.get(tracking__event=self.event,data_kind='result')
+        self.assertEqual(cp.next_poll_at,not_before)
+        self.assertFalse(control.claim_due_enrollments(now=NOW,batch_size=10,ttl_seconds=240,
+            enabled_providers=('us_racing',),enabled_regions=('united_states',),enabled_data_kinds=('result',)))
+
+    def test_bound_admission_batch_does_not_add_queries_per_event(self):
+        from django.test.utils import CaptureQueriesContext
+        from stable.services.result_coverage import build_result_coverage
+        self.prepare(599)
+        with CaptureQueriesContext(connection) as one:
+            first=build_result_coverage(now=NOW,policy=self.policy)
+        self.prepare(603);self.prepare(605)
+        with CaptureQueriesContext(connection) as three:
+            report=build_result_coverage(now=NOW,policy=self.policy)
+        self.assertTrue(all(r['layers']['scheduling']['ready'] for r in report['entries']))
+        self.assertEqual((first['total'],report['total']),(1,3))
+        self.assertEqual(len(one),len(three))
+        self.assertLessEqual(len(three),16)
+        print('PR2_BOUND_QUERY_RECEIPT='+json.dumps({'one_event':len(one),'three_events':len(three)}))

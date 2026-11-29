@@ -1,17 +1,18 @@
-# PR 2 验收收据
+# PR 2 返修验收收据
 
-依赖基线：`2f1da945a75f35381af87f4b382dad8830493ead`。工作树：`/Users/mentianlu/.codex/worktrees/result-coverage-pr2-20261130/umanews`；分支：`codex/result-coverage-pr2-20261130`。仅列该基线之后的 PR 2 差异；PR 1 工作树未改动。
+依赖基线：`2f1da945a75f35381af87f4b382dad8830493ead`。被退回初版：`d1bd506ab105385030aad9936f36f0556e7c17cc`。工作树：`/Users/mentianlu/.codex/worktrees/result-coverage-pr2-20261130/umanews`；分支：`codex/result-coverage-pr2-20261130`。PR 1 工作树仍在原 SHA 且干净，未修改或推送。
 
-本轮在隔离 PostgreSQL 16 上最终通过 **358 项、零跳过**（57.960 秒），含 PR 2 新增 27 项。另测试影响工具 28 项通过。没有运行远端 CI 或全仓全量测试；settings 变更在最终交付时仍应按仓库规则判断全量 CI，不以此局部结果冒充全量通过。
+本轮返修通过 **434 项 PostgreSQL 回归，零跳过，94.536 秒**；随后新增一项实际恢复任务 T+15/T+30 边界测试，单独通过（0.272 秒）。当前 PR 2 专门测试共 47 项。另影响工具 28 项最终通过（0.085 秒）。不把初版 358 项或中间 46 项重复累计成最终覆盖数量。没有远端 CI、全仓测试或生产验收；最终共享交付时仍须按仓库测试范围规则判断完整 CI。
 
-## 最终命令
+## 最终命令与隔离
 
-`run-pg-tests.py` 固定指向本 PR 2 工作树、专用 Unix socket、用户和测试库，内容及 SHA 一并留存。不可改成生产环境参数。
+runner 固定本 PR 2 工作树、PostgreSQL 16 专用 Unix socket、用户 `pr2_test` 和测试库 `test_pr2_results`（UTF-8，端口标识 56440、无 TCP）。runner SHA：`31421e0b25ad716c2f2888e8f3713ac19e32aea370aa7dc59f433ed29b3dccaa`。测试不获取真实网页，HTTP guard 禁止网络；真实公开资料在测试前单独取得。自有 PostgreSQL 测试实例已停止。
 
 ```sh
 /Users/mentianlu/Code/umanews/.venv/bin/python \
   /Users/mentianlu/.codex/runtime/result-coverage-pr2-20261130/run-pg-tests.py \
   stable.test_result_coverage_replay \
+  stable.test_result_coverage_evidence \
   stable.test_result_identity_replay \
   stable.test_race_data_sync_results \
   stable.test_race_multisource_jra \
@@ -25,46 +26,51 @@
   stable.test_race_multisource_coverage \
   stable.test_race_public_coverage \
   stable.test_race_coverage_queue \
-  stable.test_race_coverage_recovery
+  stable.test_race_coverage_recovery \
+  stable.test_race_data_sync_r0
 ```
 
-结果：`Ran 358 tests in 57.960s / OK`。日志中 PermissionDenied 为既有后台权限用例的预期拒绝，`staticfiles` 提示来自本地未 collectstatic，不影响测试通过；公开详情 HTML 已在 Django Client 中实际断言。
-
-历史 RED 的调用范围如下（沿用同一个 runner；类中的用例数随实施增加，具体当时结果以原始日志为准）：
+原始输出：`review-r1/regression.log`，`Ran 434 tests in 94.536s / OK`。与最终代码的差别只有后续增加的一项测试及注释/文档，不含后续功能修改。补充测试：
 
 ```sh
-# red.log：最初完整新增模块，含随后修正的夹具拆除错误
-python run-pg-tests.py stable.test_result_coverage_replay
-# coverage-red.log：4 个报告合同用例；public-boundaries-red.log：当时扩充后的 11 个用例
-python run-pg-tests.py stable.test_result_coverage_replay.ResultCoverageReplayTests
-# us-path-red.log：当时 3 个目录路径用例
-python run-pg-tests.py stable.test_result_coverage_replay.USResultPathRecoveryTests
-# final-scope-red.log：最后补充的范围隔离与四场兼容用例
-python run-pg-tests.py stable.test_result_coverage_replay.ResultSnapshotRecoveryTests.test_recovery_does_not_change_racecard_snapshot_failure stable.test_result_coverage_replay.ResultCoverageReplayTests.test_pr1_four_real_fixtures_remain_complete_in_new_report
+/Users/mentianlu/Code/umanews/.venv/bin/python \
+  /Users/mentianlu/.codex/runtime/result-coverage-pr2-20261130/run-pg-tests.py \
+  stable.test_result_coverage_replay.ResultCoveragePeriodicTests.test_recovery_task_waits_until_t15_then_rechecks_at_t30
 ```
 
-上面为 runner 与 label 的简写；执行时用第一段的绝对 Python/runner 路径。工具检查覆盖 `scripts/tests/test_test_impact.py` 的 28 项；可在工作树运行 `python -m unittest discover -s scripts/tests -p test_test_impact.py`。
+结果在 `review-r1/timing-final.log`：`Ran 1 test in 0.272s / OK`。工具检查在当前工作树执行 `python -m unittest discover -s scripts/tests -p test_test_impact.py`。既有权限拒绝堆栈是预期用例；本地 staticfiles 提示不等于页面验收，详情 HTML 已实际逐马核对。
 
-## 原始文件摘要
+## 返修 RED 与业务证据
 
-全部位于 `/Users/mentianlu/.codex/runtime/result-coverage-pr2-20261130/`。`entry-receipts.json` 从最终日志逐行提取 PR2 收据，没有把模拟场次改写成目标历史四场。可用 `shasum -a 256 -c SHA256SUMS` 核验。
+`periodic-red.log` 调用当时 `stable.test_result_coverage_replay.ResultCoveragePeriodicTests`（5 项）；`real-events-red.log` 调用当时 `stable.test_result_coverage_evidence`（4 项）。前者暴露任务未接入和部分行分类，后者暴露两个真实来源赞助全称不匹配。测试脚手架错误分别记录，不算产品 RED。最终候选复跑上述 label 应为 GREEN。初版其他 RED 保留在 runtime 根目录，说明见 [测试记录](test_cases.md)。
+
+- 实际 `discover_future_race_data_sync_task` 验证新增影子 SQL 零写/网络零调用；原有发现行为与新增影子独立。两个开关全关零新增查询。
+- T+14 不采、T+15 首查、T+25 未到期不重采、T+30 再查/分流；Retry-After 超过 T+30 时不越过；每轮 20 场预算，最久未检查轮转、同组优先级排序。
+- 真 PostgreSQL 双连接：两 worker 补同一检查点只创建一条，另一 worker 得到 `checkpoint_already_exists`；登记和快照 CAS 并发继续通过。
+- 分页影子窗口 26 场，实测一页 6 场/10 SQL；已绑定 1 场和 3 场均 11 SQL。没有生产规模压测，原有旧发现全分母查询仍保留；新增周期只查有界恢复窗口。
+- 四场真实同场终报经明确合成故障→普通 task selector/worker→正式表→公开 HTML，行数 **130:11、587:8、593:11、604:12**，各 1 退赛；每匹马号、名称、名次、状态核对并验证一次 publication。
+
+逐场原件、精确身份、获取时间及未验项见 [证据矩阵](evidence_matrix.md)。历史故障现场仍无原件；京都 runner 脚手架、本地 identity/policy、CAS/漏项/网络故障注入不冒充历史事实。TOBA 本次 403，回放用旧赛程行而非伪造终报。
+
+## 原始收据
+
+以下位于 `/Users/mentianlu/.codex/runtime/result-coverage-pr2-20261130/review-r1/`。结构化 `entry-receipts.json` 从两个最终测试日志提取 15 条 PR2 回执；原始日志保留原内容。该目录 `SHA256SUMS` 覆盖 44 个原始日志、脚本、资料和回执文件（候选索引另行保存）。
 
 | 文件 | SHA-256 |
 | --- | --- |
-| `run-pg-tests.py` | `31421e0b25ad716c2f2888e8f3713ac19e32aea370aa7dc59f433ed29b3dccaa` |
-| `red.log` | `1fbfeaa5629b31045ec14b65e37796dfbf51129678474b179de7f55683c9672d` |
-| `coverage-red.log` | `86f4e5578f6c3870a57489982cd3297aebadae945fd91aa9c26e4549130b9069` |
-| `us-path-red.log` | `80ba8e2e2e7f2080800db32e1b22702c389e24d56006a42fb4ff2453052425f8` |
-| `public-boundaries-red.log` | `35e05d6fdd33a55c8e9932913d1619d9bc35ae87d671b2391203502cc0ec5a73` |
-| `final-scope-red.log` | `e3a20b698061681c5a64677b60c2a1afcaa67e3efb23da0a8baad3ad606cec7b` |
-| `entry-final.log` | `7040445a5376e63ea82d353dc4e546c958458c6e33885a16689d15917e46ad97` |
-| `regression.log` | `67c648f63729596c7b2322bdee2eedf93174ab39a6a690c64d96b6f3239441c9` |
-| `regression-final.log` | `dfc67ac17818182616dd20622151e868408b56f29de3f86f6bec51e8ee17f290` |
-| `impact-tools.log` | `f1b5e5829e64b0ac7256bc42a8d126378903bec4a308bf64dd21a7200e77fe97` |
-| `entry-receipts.json` | `8c7f51fad2b6ee63827e957a28e9ada34ed877add04f987daa4231aa4a51dd02` |
+| `periodic-red.log` | `52a28040b2f318b9f451bc4b3d3c5c9551048b31956d2c503ec3514f93c8a74d` |
+| `real-events-red.log` | `d827170158143e4d57d49178f93250ba5016da50442049a328817cab11e8e170` |
+| `entry-final.log` | `65169df99089331abaa3de03c7ef539f256e6bb32eae28e3ec8169e8969b2b7b` |
+| `regression.log` | `e329f71dad53b114bdecc1d01cf241a40a13ad5f07e71acae39be25e218a3c52` |
+| `timing-final.log` | `0e61b43916eff86a1a2d323d6bc614176b4878208aa13247ca94346912928016` |
+| `impact-tools.log` | `16d5bdf7ab50c0ded8eededdc142834534bcfcf86a7b095275e589e790fb2e8d` |
+| `impact-tools-final.log` | `6bc79a01b57351d3ea1cb784183f77cf8b13175b299b343e4f4f56b00feca77a` |
+| `entry-receipts.json` | `f6cacb3ef2cabc5393088facc8c5b7e0a1bb77a4cc414e85d1fe686a69af7a3b` |
 
-RED 的具体真假边界、各场原件与模拟故障区分见 [测试记录](test_cases.md)。复核发现并修复 racecard 被共用 CAS 路径影响的范围问题；最终只对 result 生效。四场历史根因和生产恢复仍待对应原件，不在这份通过结果内。
+获取收据及原件 13 组、fixture URL 映射 12 条均已重新校验 SHA。fixture 清单含一个 URL 编码别名，不视作额外独立证据。
 
 ## 交付状态
 
-本地自查完成，等待 Dot 独立 review；没有自称独立验收通过。无推送、远端 PR、合并、部署、生产操作或 PR 3。代码候选 SHA 与包含本收据的最终 SHA 以阶段交付消息和 runtime `candidate.json` 为准，避免文档自引用提交哈希。
+本地自查和必要回归完成，等待 Dot 在同一 review 上下文独立复审；没有自称独立验收通过。无推送、远端 PR、合并、部署、生产读写或 PR 3。候选 SHA 以阶段消息和 `review-r1/candidate.json` 为准，避免文档自引用哈希。关闭开关不会撤销既有登记/检查点或已发布结果；完整范围见 [回退限制](rollout.md)。
+
+原始 JRA HTML 自带四处行尾空格；fixture 内 `.gitattributes` 仅对该原件关闭空格检查以保持字节/SHA 不变，其他差异 `git diff --check` 通过。补登记该元数据文件后复跑工具 28 项，无功能代码变更。

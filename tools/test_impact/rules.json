@@ -1617,7 +1617,8 @@
     ],
     "server/stable/services/us_flat_collection.py": [
       "us_source_collection",
-      "module:stable.test_result_coverage_replay"
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/management/commands/verify_us_flat_results.py": [
       "us_source_collection"
@@ -2003,16 +2004,68 @@
       "module:stable.test_result_identity_replay"
     ],
     "server/stable/services/result_coverage.py": [
-      "module:stable.test_result_coverage_replay"
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/management/commands/reconcile_result_coverage.py": [
       "module:stable.test_result_coverage_replay"
     ],
     "server/stable/services/race_data_sync_enrollment.py": [
-      "module:stable.test_result_coverage_replay"
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/services/race_data_sync_providers.py": [
       "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/services/race_data_sync_admission.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/tasks.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/ad2377f19f9561c4.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/5fdec49f46da6485.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/7a4e919c49ecb1cd.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/toba-cached-calendar.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/e553a36b2c1b9f9d.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/f532064ce02f3d93.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/b2f1eb4fd517cc18.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/e97052f2fb716dfd.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/cases.json": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/documents.json": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/375f91968447aef4.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/b16c8c258c4c5ce3.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/.gitattributes": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/ce4ea882a6eac076.html": [
+      "module:stable.test_result_coverage_evidence"
     ]
   },
   "symbols": {

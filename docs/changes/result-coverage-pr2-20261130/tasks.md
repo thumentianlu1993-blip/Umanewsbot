@@ -9,4 +9,8 @@
 - [x] (integration) 验证幂等、并发、关闭态兼容、正式/公开逐马对照和各拒绝边界。
 - [x] (operations) 整理日志 SHA、范围和限制，准备本地候选；不启动 PR 3。
 
-- [ ] (operations) Dot 独立验收本地候选（阶段门，尚未放行）。
+- [x] (application) 复现周期入口缺失及 provisional/部分行分类问题，完成实际任务周期补接入。
+- [x] (integration) 补四场当前权威原件、赞助名称精确绑定、历史缺项与合成故障标注。
+- [x] (application) 验证周期预算、T+15/T+30、批量查询、检查点并发恢复及四场公开 HTML。
+- [x] (operations) 完成返修回归及原始日志/原件摘要归档。
+- [ ] (operations) Dot 复审返修候选（阶段门，尚未放行）。

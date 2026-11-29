@@ -1,0 +1,2 @@
+# 保留 JRA 原始响应字节及 SHA，不清理网页原有行尾空格。
+7a4e919c49ecb1cd.html -whitespace
