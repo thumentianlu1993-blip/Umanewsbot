@@ -1941,6 +1941,64 @@
     ],
     "server/stable/management/commands/inspect_race_collection_failures.py": [
       "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/services/result_runner_identity.py": [
+      "module:stable.test_result_identity_replay",
+      "race_results",
+      "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/services/result_failure_gate.py": [
+      "module:stable.test_result_identity_replay",
+      "race_results",
+      "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/jra-static.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/605-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/cases.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/documents.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-1.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-2.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/131-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-2.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/605-0.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/131-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-3.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/provenance.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/README.md": [
+      "module:stable.test_result_identity_replay"
     ]
   },
   "symbols": {

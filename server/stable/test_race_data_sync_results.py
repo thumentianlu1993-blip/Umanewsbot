@@ -1268,7 +1268,7 @@ class RaceDataSyncResultApplicationTests(TestCase):
             correction_apply_enabled=True,
         )
 
-        self.assertEqual(decision.reason_code, "result_roster_incomplete")
+        self.assertEqual(decision.reason_code, "result_roster_count_mismatch")
         self.control.refresh_from_db()
         self.assertEqual(self.control.current_result_revision_id, applied.revision_id)
         self.assertEqual(

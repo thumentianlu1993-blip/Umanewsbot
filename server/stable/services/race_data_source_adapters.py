@@ -965,6 +965,9 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
         return {"processed": False, "reason": "network_disabled"}
     binding, route = claim_binding(claim, now=now)
     identity_reason = ""
+    result_gate_sha256 = ""
+    duplicate_evidence = False
+    result_gate_details = {}
     try:
         from .race_priority import result_transport_scope
         with result_transport_scope(claim):
@@ -1035,6 +1038,15 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             )
             if france_basic:
                 payload['france_basic_sha256'] = basic_sha(france_basic)
+            from .result_failure_gate import context, previous_failure
+            if settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED:
+                result_gate_sha256 = context(event=locked.event, source=binding.source_identity,
+                    route=route, payload=payload, phase=phase)
+            previous = previous_failure(checkpoints=locked.checkpoints, digest=result_gate_sha256)
+            if previous:
+                duplicate_evidence = True
+                result_gate_details = previous.get('result_gate_details', {})
+                raise ValueError(previous['reason'])
             recorded = record_race_result_observation(
                 source_identity_id=binding.source_identity_id,
                 observed_at=now,
@@ -1049,6 +1061,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             )
             if recorded.observation is None:
                 raise ValueError("observation_rejected")
+            parsed_gate_sha256 = result_gate_sha256
             projected = apply_data_sync_result_observation(
                 observation_id=recorded.observation.pk,
                 expected_event_id=claim.event_id,
@@ -1060,7 +1073,17 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 correction_apply_enabled=settings.RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED,
                 claim_guard=claim,
             )
+            # 只缓存 writer 在锁内核验的输入；取数前快照不代表实际失败时的名册。
+            result_gate_sha256 = projected.failure_context_sha256
+            result_gate_details = projected.failure_details or {}
             if not complete_result:
+                unknown = next((r for r in value['roster'] if r.get('status') == 'unknown'), None)
+                if unknown:
+                    result_gate_sha256 = parsed_gate_sha256
+                    result_gate_details = {'number': unknown.get('number', ''),
+                        'raw_status': str(unknown.get('raw_status', ''))[:64],
+                        'source_key': route.provider, 'recovery_action': 'review_result_status'}
+                    raise ValueError('result_runner_status_unresolved')
                 raise ValueError("result_incomplete")
             if projected.action not in ("applied", "replayed"):
                 raise ValueError(projected.reason_code or "result_not_applied")
@@ -1215,8 +1238,11 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             reason_code=reason,
             retry_at=getattr(exc, "retry_after", None),
             parser_version=route.parser_version,
+            result_gate_sha256=result_gate_sha256,
+            result_gate_details=result_gate_details,
         )
         return {"processed": False, "reason": reason, "claim_action": decision.action,
+                "duplicate_evidence": duplicate_evidence,
                 **({"identity_reason": identity_reason} if identity_reason else {})}
 
 

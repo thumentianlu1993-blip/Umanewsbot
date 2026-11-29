@@ -8,6 +8,7 @@ import json
 import unicodedata
 from typing import Any
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -58,6 +59,8 @@ class DataSyncResultApplyDecision:
     reason_code: str = ""
     revision_id: int | None = None
     projected: bool = False
+    failure_context_sha256: str = ""
+    failure_details: dict | None = None
 
 
 def _apply_france_basic(event, source, observation, source_class, now):
@@ -284,6 +287,12 @@ def runner_slot_identity_matches(*, event, source, runner, external_runner_id, h
     )
 
 
+class ResultRosterError(ValueError):
+    def __init__(self, reason, **details):
+        super().__init__(reason)
+        self.details = details
+
+
 def _result_roster_mapping(
     *,
     event: models.RaceEvent,
@@ -296,10 +305,22 @@ def _result_roster_mapping(
         .filter(event=event)
         .order_by("id")
     )
-    if not runners or len(runners) != len(rows) or any(
-        row["status"] not in _TERMINAL_RESULT_STATUSES for row in rows
-    ):
-        return None
+    if not runners or len(runners) != len(rows):
+        raise ResultRosterError("result_roster_count_mismatch", expected_count=len(runners), actual_count=len(rows))
+    for row in rows:
+        if row["status"] not in _TERMINAL_RESULT_STATUSES:
+            raise ResultRosterError("result_runner_status_unresolved", number=row["number"], raw_status=row["raw_status"])
+    numbers = [r["number"] for r in rows if r["number"]]
+    roster_numbers = [str(r.horse_number) for r in runners if r.horse_number]
+    if len(set(numbers)) != len(numbers) or len(set(roster_numbers)) != len(roster_numbers):
+        raise ResultRosterError("result_runner_identity_duplicate")
+    from .result_runner_identity import reviewed_name_match, match_evidence
+    def reviewed(runner, row):
+        matched = reviewed_name_match(event=event, source=source, runner=runner, row=row, runners=runners, rows=rows)
+        if matched:
+            row['field_provenance'] = {**row['field_provenance'],
+                'runner_identity_match': match_evidence(source=source, runner=runner, row=row)}
+        return matched
     # 跨语种仅使用该来源已核验的 event-local crosswalk；马号/枠号自身不证明同一匹马。
     crosswalk = source.identity_fields.get("reviewed_runner_crosswalk", {})
     crosswalk_valid = (
@@ -315,25 +336,31 @@ def _result_roster_mapping(
         if not external_runner_id:
             continue
         if external_runner_id in direct:
-            return None
+            raise ResultRosterError("result_runner_identity_duplicate")
         direct[external_runner_id] = runner
     assigned: set[int] = set()
     mapping: list[tuple[dict[str, Any], models.RaceEventRunner]] = []
     for row in rows:
+        if row["external_runner_id"].startswith("number:") and row["external_runner_id"] != "number:" + row["number"]:
+            raise ResultRosterError("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         runner = direct.get(row["external_runner_id"])
+        if runner is not None and row["external_runner_id"].startswith("number:") and (
+                row["number"] != str(runner.horse_number)):
+            raise ResultRosterError("result_runner_identity_number_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         if (
             runner is not None
             and not runner_slot_identity_matches(
                 event=event, source=source, runner=runner,
                 external_runner_id=row["external_runner_id"], horse_name=row["horse_name"],
             )
+            and not reviewed(runner, row)
         ):
-            return None
+            raise ResultRosterError("result_runner_identity_name_conflict", number=row["number"], external_runner_id=row["external_runner_id"])
         if runner is None:
             number = str(row.get("number") or "").strip()
             name = _identity_text(row.get("horse_name"))
             if not number or not name:
-                return None
+                raise ResultRosterError("result_runner_identity_unresolved")
             candidates = [
                 candidate
                 for candidate in runners
@@ -342,6 +369,7 @@ def _result_roster_mapping(
                 and str(candidate.horse_number or "").strip() == number
                 and (
                     _identity_text(candidate.horse_name) == name
+                    or reviewed(candidate, row)
                     or (
                         allow_event_slots
                         and crosswalk_valid
@@ -366,14 +394,14 @@ def _result_roster_mapping(
                 )
             ]
             if len(candidates) != 1:
-                return None
+                raise ResultRosterError("result_runner_identity_unresolved")
             runner = candidates[0]
         if runner.pk in assigned:
-            return None
+            raise ResultRosterError("result_runner_identity_unresolved")
         assigned.add(runner.pk)
         mapping.append((row, runner))
     if len(assigned) != len(runners):
-        return None
+        raise ResultRosterError("result_runner_identity_unresolved")
     return tuple(mapping)
 
 
@@ -644,13 +672,19 @@ def apply_data_sync_result_observation(
             str, models.RaceEventParticipant | None
         ] = {}
         if terminal_phase:
-            roster_mapping = _result_roster_mapping(
-                event=event,
-                source=source,
-                rows=rows,
-                allow_event_slots=is_multisource
-                and provenance.get("roster_complete") is True,
-            )
+            roster_reason = "result_roster_incomplete"
+            roster_details = {}
+            try:
+                roster_mapping = _result_roster_mapping(
+                    event=event,
+                    source=source,
+                    rows=rows,
+                    allow_event_slots=is_multisource
+                    and provenance.get("roster_complete") is True,
+                )
+            except ResultRosterError as exc:
+                roster_reason = str(exc)
+                roster_details = exc.details
             if roster_mapping is None and is_multisource and not event.runners.exists():
                 if (
                     provenance.get("roster_complete") is True
@@ -689,8 +723,16 @@ def apply_data_sync_result_observation(
                         for index, row in enumerate(rows, 1)
                     )
             if roster_mapping is None:
+                failure_context = ""
+                if is_multisource and settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED:
+                    from .result_failure_gate import context
+                    failure_context = context(event=event, source=source, route=route,
+                        payload=observation.normalized_payload, phase=observation.result_phase,
+                        lock_roster=True)
                 return DataSyncResultApplyDecision(
-                    "rejected", "result_roster_incomplete"
+                    "rejected", roster_reason, failure_context_sha256=failure_context,
+                    failure_details={**roster_details, "source_key": source.source_key,
+                        "recovery_action": "review_runner_identity" if "identity" in roster_reason else "verify_complete_roster"}
                 )
             existing_identities = list(
                 models.RaceEventParticipantSourceIdentity.objects.select_for_update()

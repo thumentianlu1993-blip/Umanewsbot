@@ -1,0 +1,94 @@
+{
+  "observed_at": "2026-11-29T16:05:30.53939+00:00",
+  "production_release": "071d920b245c311d3d3cf8967e8ca10c2ee46bbf",
+  "archives": [
+    {
+      "event": 131,
+      "status": "verified",
+      "sha256": "d127fa8410875a87ccae4321e905003c2b71de33f578276ea2de840b0e1540b7",
+      "documents": 2,
+      "bytes": 368705,
+      "types": [
+        [
+          "html",
+          "raw_sha256"
+        ],
+        [
+          "html",
+          "raw_sha256"
+        ]
+      ]
+    },
+    {
+      "event": 599,
+      "status": "verified",
+      "sha256": "aba4cb441b9b1f7a531d9c875ee6dba5d2dd0f5836acad0385090f022b95f7b4",
+      "documents": 4,
+      "bytes": 4867374,
+      "types": [
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ]
+      ]
+    },
+    {
+      "event": 603,
+      "status": "verified",
+      "sha256": "151521b0b637ce9729d6d70ed0ab69540c452ec4e86604701472f8daa20544bb",
+      "documents": 4,
+      "bytes": 4761966,
+      "types": [
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ]
+      ]
+    },
+    {
+      "event": 605,
+      "status": "verified",
+      "sha256": "ec0342af71fe41a5b074d2c0c828c5da6b20ea64e4e4743d757042c07247a1f3",
+      "documents": 4,
+      "bytes": 4879758,
+      "types": [
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ],
+        [
+          "bytes_b64"
+        ]
+      ]
+    }
+  ],
+  "static_jra": {
+    "url": "https://jra.jp/datafile/seiseki/g1/jc/result/jc2026.html",
+    "resolved_url": "https://jra.jp/datafile/seiseki/g1/jc/result/jc2026.html",
+    "http_status": 200,
+    "sha256": "c32b3f61393a31abbceb77b97f1857f3d0934cc7bf05ec851c57c913507acc7a",
+    "bytes": 84974,
+    "observed_at": "2026-11-29T16:06:43.232209+00:00"
+  }
+}

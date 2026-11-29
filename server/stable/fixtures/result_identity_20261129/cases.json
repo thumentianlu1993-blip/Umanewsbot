@@ -1,0 +1,860 @@
+[
+  {
+    "id": 131,
+    "name": "ジャパンC",
+    "date": "2026-11-29",
+    "race_datetime": "2026-11-29T06:40:00+00:00",
+    "timezone_name": "Asia/Tokyo",
+    "racecourse": "東京",
+    "country_region": "japan",
+    "target": null,
+    "source": {
+      "source_key": "jra",
+      "region_code": "japan_jra",
+      "external_race_id": "05202605081220261129",
+      "identity_namespace": "jra-race-v1",
+      "canonical_url": "https://www.jra.go.jp/JRADB/accessD.html?CNAME=pw01dde0105202605081220261129/3D"
+    },
+    "runners": [
+      {
+        "horse_number": "1",
+        "horse_name": "ヘデントール",
+        "source_refs": {
+          "jra": "number:1",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "メイショウタバル",
+        "source_refs": {
+          "jra": "number:3",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "シェイクユアハート",
+        "source_refs": {
+          "jra": "number:5",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "ファイアンクランツ",
+        "source_refs": {
+          "jra": "number:7",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "カランダガン",
+        "source_refs": {
+          "jra": "number:9",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "ヴェルテンベルク",
+        "source_refs": {
+          "jra": "number:11",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "12",
+        "horse_name": "テアオ",
+        "source_refs": {
+          "jra": "number:12",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "13",
+        "horse_name": "アーバンシック",
+        "source_refs": {
+          "jra": "number:13",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "14",
+        "horse_name": "タガノデュード",
+        "source_refs": {
+          "jra": "number:14",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "コスモキュランダ",
+        "source_refs": {
+          "jra": "number:2",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "17",
+        "horse_name": "ゴリアット",
+        "source_refs": {
+          "jra": "number:17",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "18",
+        "horse_name": "エシカルダイヤモンド",
+        "source_refs": {
+          "jra": "number:18",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "クロワデュノール",
+        "source_refs": {
+          "jra": "number:4",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "マスカレードボール",
+        "source_refs": {
+          "jra": "number:6",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "オンブズマン",
+        "source_refs": {
+          "jra": "number:8",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "ミニーホーク",
+        "source_refs": {
+          "jra": "number:10",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "15",
+        "horse_name": "エキサイトバイオ",
+        "source_refs": {
+          "jra": "number:15",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "16",
+        "horse_name": "ダノンデサイル",
+        "source_refs": {
+          "jra": "number:16",
+          "field_units": {
+            "carried_weight": "kg"
+          }
+        },
+        "running_status": "declared"
+      }
+    ],
+    "expected": [
+      {
+        "number": "8",
+        "horse_name": "オンブズマン",
+        "status": "finished",
+        "reported_finish_position": 1
+      },
+      {
+        "number": "9",
+        "horse_name": "カランダガン",
+        "status": "finished",
+        "reported_finish_position": 2
+      },
+      {
+        "number": "16",
+        "horse_name": "ダノンデサイル",
+        "status": "finished",
+        "reported_finish_position": 3
+      },
+      {
+        "number": "6",
+        "horse_name": "マスカレードボール",
+        "status": "finished",
+        "reported_finish_position": 4
+      },
+      {
+        "number": "4",
+        "horse_name": "クロワデュノール",
+        "status": "finished",
+        "reported_finish_position": 5
+      },
+      {
+        "number": "17",
+        "horse_name": "ゴリアット",
+        "status": "finished",
+        "reported_finish_position": 6
+      },
+      {
+        "number": "14",
+        "horse_name": "タガノデュード",
+        "status": "finished",
+        "reported_finish_position": 7
+      },
+      {
+        "number": "1",
+        "horse_name": "ヘデントール",
+        "status": "finished",
+        "reported_finish_position": 8
+      },
+      {
+        "number": "10",
+        "horse_name": "ミニーホーク",
+        "status": "finished",
+        "reported_finish_position": 9
+      },
+      {
+        "number": "12",
+        "horse_name": "テアオ",
+        "status": "finished",
+        "reported_finish_position": 10
+      },
+      {
+        "number": "3",
+        "horse_name": "メイショウタバル",
+        "status": "finished",
+        "reported_finish_position": 11
+      },
+      {
+        "number": "7",
+        "horse_name": "ファイアンクランツ",
+        "status": "finished",
+        "reported_finish_position": 12
+      },
+      {
+        "number": "18",
+        "horse_name": "エシカルダイヤモン",
+        "status": "finished",
+        "reported_finish_position": 13
+      },
+      {
+        "number": "11",
+        "horse_name": "ヴェルテンベルク",
+        "status": "finished",
+        "reported_finish_position": 14
+      },
+      {
+        "number": "2",
+        "horse_name": "コスモキュランダ",
+        "status": "finished",
+        "reported_finish_position": 15
+      },
+      {
+        "number": "5",
+        "horse_name": "シェイクユアハート",
+        "status": "finished",
+        "reported_finish_position": 16
+      },
+      {
+        "number": "15",
+        "horse_name": "エキサイトバイオ",
+        "status": "finished",
+        "reported_finish_position": 17
+      },
+      {
+        "number": "13",
+        "horse_name": "アーバンシック",
+        "status": "finished",
+        "reported_finish_position": 18
+      }
+    ]
+  },
+  {
+    "id": 599,
+    "name": "JIMMY DURANTE S.",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T21:32:00+00:00",
+    "timezone_name": "America/Los_Angeles",
+    "racecourse": "Del Mar",
+    "country_region": "united_states",
+    "target": {
+      "grade": "G3",
+      "venue": "DMR",
+      "winner": "",
+      "provider": "toba",
+      "purse_raw": "",
+      "race_kind": "flat",
+      "race_name": "JIMMY DURANTE S.",
+      "local_date": "2026-11-28",
+      "raw_sha256": "c1a4da6a527ad5ec6ddac675421e01eac9da10d5d002a53491520135018fdb2d",
+      "source_url": "https://toba.org/graded-stakes/2026-races/",
+      "surface_raw": "T",
+      "distance_raw": "8",
+      "division_raw": "2YO F T",
+      "age_condition": "2",
+      "candidate_key": "805dae1bffc57b4ab32bd8bac964491d7f7d10bc7a770150dd82fb928ae803ac",
+      "sex_condition": "f",
+      "field_size_raw": "",
+      "reference_urls": [],
+      "source_race_id": ""
+    },
+    "source": {
+      "source_key": "us_racing",
+      "region_code": "united_states",
+      "external_race_id": "DMR:2026-11-28:3",
+      "identity_namespace": "us-race-los_angeles-v1",
+      "canonical_url": "https://www.dmtc.com/racing/entries/2026-11-28"
+    },
+    "runners": [
+      {
+        "horse_number": "5",
+        "horse_name": "River In Paradise (GB)",
+        "source_refs": {
+          "us_racing": "number:5",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Dash",
+        "source_refs": {
+          "us_racing": "number:3",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Trouble Maker",
+        "source_refs": {
+          "us_racing": "number:7",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "Deluge",
+        "source_refs": {
+          "us_racing": "number:1",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Forewarn",
+        "source_refs": {
+          "us_racing": "number:2",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Extravaganzoo",
+        "source_refs": {
+          "us_racing": "number:4",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Falling Creek",
+        "source_refs": {
+          "us_racing": "number:6",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Starfinder",
+        "source_refs": {
+          "us_racing": "number:8",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "Weho",
+        "source_refs": {
+          "us_racing": "number:9",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "scratched"
+      }
+    ],
+    "expected": [
+      {
+        "number": "4",
+        "horse_name": "Extravaganzoo",
+        "status": "finished",
+        "reported_finish_position": 1
+      },
+      {
+        "number": "7",
+        "horse_name": "Trouble Maker",
+        "status": "finished",
+        "reported_finish_position": 2
+      },
+      {
+        "number": "1",
+        "horse_name": "Deluge",
+        "status": "finished",
+        "reported_finish_position": 3
+      },
+      {
+        "number": "3",
+        "horse_name": "Dash",
+        "status": "finished",
+        "reported_finish_position": 4
+      },
+      {
+        "number": "5",
+        "horse_name": "River In Paradise",
+        "status": "finished",
+        "reported_finish_position": 5
+      },
+      {
+        "number": "6",
+        "horse_name": "Falling Creek",
+        "status": "finished",
+        "reported_finish_position": 6
+      },
+      {
+        "number": "8",
+        "horse_name": "Starfinder",
+        "status": "finished",
+        "reported_finish_position": 7
+      },
+      {
+        "number": "9",
+        "horse_name": "Weho",
+        "status": "scratched",
+        "reported_finish_position": null
+      },
+      {
+        "number": "2",
+        "horse_name": "Forewarn",
+        "status": "scratched",
+        "reported_finish_position": null
+      }
+    ]
+  },
+  {
+    "id": 603,
+    "name": "HOLLYWOOD TURF CUP S.",
+    "date": "2026-11-27",
+    "race_datetime": "2026-11-27T23:35:00+00:00",
+    "timezone_name": "America/Los_Angeles",
+    "racecourse": "Del Mar",
+    "country_region": "united_states",
+    "target": {
+      "grade": "G2",
+      "venue": "DMR",
+      "winner": "",
+      "provider": "toba",
+      "purse_raw": "",
+      "race_kind": "flat",
+      "race_name": "HOLLYWOOD TURF CUP S.",
+      "local_date": "2026-11-27",
+      "raw_sha256": "c1a4da6a527ad5ec6ddac675421e01eac9da10d5d002a53491520135018fdb2d",
+      "source_url": "https://toba.org/graded-stakes/2026-races/",
+      "surface_raw": "T",
+      "distance_raw": "12",
+      "division_raw": "3UP R T L",
+      "age_condition": "3U",
+      "candidate_key": "04e5d587438f2d62243478efb2fc04067d42964bde9c1026a378e4050c51a5e0",
+      "sex_condition": "",
+      "field_size_raw": "",
+      "reference_urls": [],
+      "source_race_id": ""
+    },
+    "source": {
+      "source_key": "us_racing",
+      "region_code": "united_states",
+      "external_race_id": "DMR:2026-11-27:7",
+      "identity_namespace": "us-race-los_angeles-v1",
+      "canonical_url": "https://www.dmtc.com/racing/entries/2026-11-27"
+    },
+    "runners": [
+      {
+        "horse_number": "4",
+        "horse_name": "Gold Phoenix (IRE)",
+        "source_refs": {
+          "us_racing": "number:4",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Mondego (GB)",
+        "source_refs": {
+          "us_racing": "number:5",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Timayyyy",
+        "source_refs": {
+          "us_racing": "number:6",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "Nitti (IRE)",
+        "source_refs": {
+          "us_racing": "number:1",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "scratched"
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Truly Quality",
+        "source_refs": {
+          "us_racing": "number:3",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Telescopic",
+        "source_refs": {
+          "us_racing": "number:2",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      }
+    ],
+    "expected": [
+      {
+        "number": "4",
+        "horse_name": "Gold Phoenix",
+        "status": "finished",
+        "reported_finish_position": 1
+      },
+      {
+        "number": "3",
+        "horse_name": "Truly Quality",
+        "status": "finished",
+        "reported_finish_position": 2
+      },
+      {
+        "number": "5",
+        "horse_name": "Mondego",
+        "status": "finished",
+        "reported_finish_position": 3
+      },
+      {
+        "number": "2",
+        "horse_name": "Telescopic",
+        "status": "finished",
+        "reported_finish_position": 4
+      },
+      {
+        "number": "6",
+        "horse_name": "Timayyyy",
+        "status": "finished",
+        "reported_finish_position": 5
+      },
+      {
+        "number": "1",
+        "horse_name": "Nitti",
+        "status": "scratched",
+        "reported_finish_position": null
+      }
+    ]
+  },
+  {
+    "id": 605,
+    "name": "HOLLYWOOD DERBY",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T23:35:00+00:00",
+    "timezone_name": "America/Los_Angeles",
+    "racecourse": "Del Mar",
+    "country_region": "united_states",
+    "target": {
+      "grade": "G1",
+      "venue": "DMR",
+      "winner": "",
+      "provider": "toba",
+      "purse_raw": "",
+      "race_kind": "flat",
+      "race_name": "HOLLYWOOD DERBY",
+      "local_date": "2026-11-28",
+      "raw_sha256": "c1a4da6a527ad5ec6ddac675421e01eac9da10d5d002a53491520135018fdb2d",
+      "source_url": "https://toba.org/graded-stakes/2026-races/",
+      "surface_raw": "T",
+      "distance_raw": "9",
+      "division_raw": "3YO R T",
+      "age_condition": "3",
+      "candidate_key": "eed2e0991100026b05505ca4f7003a1a1f107c761d52c397d3c307ec2500eab7",
+      "sex_condition": "",
+      "field_size_raw": "",
+      "reference_urls": [],
+      "source_race_id": ""
+    },
+    "source": {
+      "source_key": "us_racing",
+      "region_code": "united_states",
+      "external_race_id": "DMR:2026-11-28:7",
+      "identity_namespace": "us-race-los_angeles-v1",
+      "canonical_url": "https://www.dmtc.com/racing/entries/2026-11-28"
+    },
+    "runners": [
+      {
+        "horse_number": "2",
+        "horse_name": "Path To Power (GB)",
+        "source_refs": {
+          "us_racing": "number:2",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "Title Role (GB)",
+        "source_refs": {
+          "us_racing": "number:1",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Tailgunner Joe",
+        "source_refs": {
+          "us_racing": "number:3",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Proletariat",
+        "source_refs": {
+          "us_racing": "number:5",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Bourbon Dream",
+        "source_refs": {
+          "us_racing": "number:6",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Green Carrera (GB)",
+        "source_refs": {
+          "us_racing": "number:7",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "The Big Con (GB)",
+        "source_refs": {
+          "us_racing": "number:9",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Unrivaled Time",
+        "source_refs": {
+          "us_racing": "number:8",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Essos",
+        "source_refs": {
+          "us_racing": "number:4",
+          "field_units": {
+            "carried_weight": "lb"
+          }
+        },
+        "running_status": "declared"
+      }
+    ],
+    "expected": [
+      {
+        "number": "5",
+        "horse_name": "Proletariat",
+        "status": "finished",
+        "reported_finish_position": 1
+      },
+      {
+        "number": "2",
+        "horse_name": "Path To Power",
+        "status": "finished",
+        "reported_finish_position": 2
+      },
+      {
+        "number": "1",
+        "horse_name": "Title Role",
+        "status": "finished",
+        "reported_finish_position": 3
+      },
+      {
+        "number": "9",
+        "horse_name": "The Big Con",
+        "status": "finished",
+        "reported_finish_position": 4
+      },
+      {
+        "number": "8",
+        "horse_name": "Unrivaled Time",
+        "status": "finished",
+        "reported_finish_position": 5
+      },
+      {
+        "number": "3",
+        "horse_name": "Tailgunner Joe",
+        "status": "finished",
+        "reported_finish_position": 6
+      },
+      {
+        "number": "7",
+        "horse_name": "Green Carrera",
+        "status": "finished",
+        "reported_finish_position": 7
+      },
+      {
+        "number": "4",
+        "horse_name": "Essos",
+        "status": "finished",
+        "reported_finish_position": 8
+      },
+      {
+        "number": "6",
+        "horse_name": "Bourbon Dream",
+        "status": "scratched",
+        "reported_finish_position": null
+      }
+    ]
+  }
+]
