@@ -653,3 +653,111 @@ class ResultCoveragePeriodicTests(TestCase):
         self.assertEqual(len(one),len(three))
         self.assertLessEqual(len(three),16)
         print('PR2_BOUND_QUERY_RECEIPT='+json.dumps({'one_event':len(one),'three_events':len(three)}))
+
+
+    def test_periodic_recoverable_error_does_not_stop_legacy_or_multisource(self):
+        from stable.tasks import discover_future_race_data_sync_task
+        for recovery in (False,True):
+            with self.subTest(recovery=recovery), override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=recovery), patch(
+                    'stable.services.result_coverage.run_periodic_result_coverage',side_effect=ValueError('invalid_coverage_data')), patch(
+                    'stable.services.race_data_sync_enrollment.discover_multisource_events',return_value={'attempted':0}) as discover, patch(
+                    'stable.tasks._discover_future_race_data_sync_legacy_task',return_value={'status':'legacy_ok'}) as legacy:
+                result=discover_future_race_data_sync_task()
+                self.assertEqual(result['result_coverage']['status'],'degraded')
+                self.assertEqual(result['result_coverage']['error']['reason'],'invalid_coverage_data')
+                self.assertTrue(result['result_coverage']['retry_at'])
+                self.assertEqual(result['status'],'legacy_ok')
+                self.assertEqual((discover.call_count,legacy.call_count),(1,1))
+
+    def test_periodic_system_error_is_not_reported_as_healthy(self):
+        from django.db import OperationalError
+        from stable.tasks import discover_future_race_data_sync_task
+        for error in (OperationalError('database unavailable'),MemoryError('memory unavailable')):
+            with self.subTest(error=type(error).__name__), patch(
+                    'stable.services.result_coverage.run_periodic_result_coverage',side_effect=error), self.assertRaises(type(error)):
+                discover_future_race_data_sync_task()
+
+
+    def test_single_bad_discovery_state_preserves_other_event_and_shared_budget(self):
+        from stable.services import race_data_sync_enrollment as enrollment
+        self.unenroll()
+        fetch=patch('stable.services.race_data_source_adapters.fetch_source_page',side_effect=self.fetch)
+        fetch.start();self.addCleanup(fetch.stop)
+        bad=self.add_event(60001)
+        bad.source_refs={'source_discovery_v2':{'route_cursor':'invalid'}};bad.save()
+        real=enrollment.discover_multisource_events
+        with patch.object(enrollment,'discover_multisource_events',wraps=real) as discover, patch(
+                'stable.tasks._discover_future_race_data_sync_legacy_task',return_value={'status':'legacy_ok'}) as legacy:
+            result=self.cycle()
+        coverage=result['result_coverage']
+        self.assertEqual(coverage['status'],'degraded')
+        self.assertTrue(models.RaceDataSyncEnrollment.objects.filter(event_id=599).exists())
+        self.assertFalse(models.RaceDataSyncEnrollment.objects.filter(event=bad).exists())
+        self.assertEqual(coverage['budget_used'],2)
+        self.assertEqual(discover.call_args.kwargs['max_events'],18)
+        self.assertTrue(discover.call_args.kwargs['exclude_result_recovery_window'])
+        self.assertEqual(legacy.call_count,1)
+        self.assertEqual(models.RaceEventResult.objects.count(),0)
+        bad.refresh_from_db()
+        self.assertEqual(bad.source_refs['result_coverage_v1']['failures'][0]['error_type'],'TypeError')
+        retry=self.cycle(NOW+timedelta(minutes=10))['result_coverage']
+        self.assertEqual(retry['status'],'degraded')
+        self.assertEqual(models.RaceDataSyncEnrollment.objects.filter(event_id=599).count(),1)
+        print('PR2_PARTIAL_DISCOVERY_RECEIPT='+json.dumps({'first':coverage,'retry':retry},sort_keys=True))
+
+    def test_error_after_periodic_partial_success_preserves_consumed_budget(self):
+        from stable.services import result_coverage as coverage, race_data_sync_enrollment as enrollment
+        self.unenroll()
+        fetch=patch('stable.services.race_data_source_adapters.fetch_source_page',side_effect=self.fetch)
+        fetch.start();self.addCleanup(fetch.stop)
+        real=coverage.run_periodic_result_coverage
+        def partial_then_error(**kwargs):
+            result=real(**kwargs)
+            self.assertEqual(result['budget_used'],1)
+            raise ValueError('after_partial_success')
+        with patch.object(coverage,'run_periodic_result_coverage',side_effect=partial_then_error), patch.object(
+                enrollment,'discover_multisource_events',wraps=enrollment.discover_multisource_events) as discover, patch(
+                'stable.tasks._discover_future_race_data_sync_legacy_task',return_value={'status':'legacy_ok'}) as legacy:
+            result=self.cycle()
+        self.assertEqual(result['result_coverage']['status'],'degraded')
+        self.assertEqual(result['result_coverage']['budget_used'],1)
+        self.assertEqual(discover.call_args.kwargs['max_events'],19)
+        self.assertEqual(legacy.call_count,1)
+        self.assertEqual(models.RaceDataSyncEnrollment.objects.filter(event_id=599).count(),1)
+        self.assertEqual(models.RaceEventResult.objects.count(),0)
+
+    def test_partial_checkpoint_repair_error_keeps_success_and_continues(self):
+        from stable.services import result_coverage as coverage, race_data_sync_enrollment as enrollment
+        for event_id in (599,603,605):self.prepare(event_id)
+        models.RaceEventLiveProviderCheckpoint.objects.filter(data_kind='result').delete()
+        real=coverage.restore_missing_result_checkpoint
+        def one_bad(**kwargs):
+            if kwargs['event_id']==603:raise ValueError('invalid_checkpoint_data')
+            return real(**kwargs)
+        with patch.object(coverage,'restore_missing_result_checkpoint',side_effect=one_bad), patch.object(
+                enrollment,'discover_multisource_events',wraps=enrollment.discover_multisource_events) as discover:
+            result=self.cycle()['result_coverage']
+        self.assertEqual(result['status'],'degraded')
+        self.assertEqual(result['budget_used'],3)
+        self.assertEqual(discover.call_args.kwargs['max_events'],17)
+        self.assertEqual(set(models.RaceEventLiveProviderCheckpoint.objects.filter(data_kind='result').values_list('tracking__event_id',flat=True)),{599,605})
+        self.assertEqual(models.RaceEventResult.objects.count(),0)
+
+    @override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False,
+                       RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=False)
+    def test_shadow_bad_json_row_is_reported_without_writes_or_unsafe_actions(self):
+        from django.db import connection
+        self.unenroll()
+        bad=self.add_event(60001)
+        bad.source_refs={'source_discovery_v2':{'failure_diagnostics':{'broken':None}}};bad.save()
+        def readonly(execute,sql,params,many,context):
+            self.assertNotRegex(sql.lower(),r'^\s*(insert|update|delete|alter|create)\b')
+            return execute(sql,params,many,context)
+        with connection.execute_wrapper(readonly):
+            report=self.cycle()['result_coverage']
+        self.assertEqual(report['status'],'degraded')
+        self.assertEqual(report['total'],2)
+        row=next(r for r in report['entries'] if r['event_id']==bad.pk)
+        self.assertEqual((row['gap'],row['action']),('coverage_error','review_data'))
+        self.assertEqual(row['error']['error_type'],'AttributeError')
+        self.assertEqual(models.RaceEventResult.objects.count(),0)

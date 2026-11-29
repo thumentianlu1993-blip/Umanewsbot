@@ -322,7 +322,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                     raise ValueError('us_calendar_runner_count_invalid')
                 expected_count = int(field_raw)
                 count_evidence = dict(count=expected_count, basis='toba_field', source_sha256=target['raw_sha256'])
-            result = merge_result(chart, supplement, expected_count=expected_count)
+            result = merge_result(chart, supplement, expected_count=expected_count,
+                                  prefer_chart_jockey=recover_missing)
             if catalogue_identity_doc is not None and not any(
                     r['placing'] == 1 and key(r['horse_name']) == key(target['winner']) for r in result['runners']):
                 raise ValueError('us_catalogue_winner_conflict')
@@ -372,7 +373,7 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 field_sources={'finish_position':'chart','placing':'chart+supplement','status':'chart',
                     'weight_lbs':'chart','post_position':'chart','odds_net':'chart','margin_to_next':'chart',
                     'winning_time':'chart','fractional_times':'chart','jockey_raw':'chart','trainer_raw':'chart',
-                    'horse_name':'supplement','jockey':'supplement','trainer':'supplement',
+                    'horse_name':'supplement','jockey':'per_runner_chart_evidence' if recover_missing else 'supplement','trainer':'supplement',
                     'program_number':'supplement','scratch_program_number':'program' if program_doc else 'supplement'})
             for doc in result_docs:
                 store.accept(doc)

@@ -1,6 +1,8 @@
 """赛程独立分母、分页四层对账，以及默认关闭的有界漏登记恢复。"""
 from collections import Counter
+from dataclasses import dataclass
 from datetime import timedelta
+import logging
 from math import ceil
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -21,6 +23,31 @@ from .us_public_fields import blocking_multisource_manual_locks
 
 CYCLE_BATCH_SIZE = 20
 REPORT_PAGE_SIZE = 100
+RECOVERABLE_DATA_ERRORS = (ValueError, TypeError, KeyError, AttributeError)
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class CoverageBudget:
+    """在可能发生部分成功的调用前计数，错误返回不能重置已用事件预算。"""
+    used: int = 0
+
+    @property
+    def remaining(self):
+        return max(0, CYCLE_BATCH_SIZE - self.used)
+
+    def consume(self):
+        if not self.remaining:
+            raise ValueError('coverage_budget_exhausted')
+        self.used += 1
+
+
+def coverage_failure(exc, *, now, stage, event_id=None):
+    from .race_collection_failures import safe_code
+    error = dict(stage=stage, reason=safe_code(str(exc)), error_type=type(exc).__name__, event_id=event_id)
+    logger.warning('result_coverage_degraded stage=%s event_id=%s reason=%s error_type=%s',
+                   stage, event_id, error['reason'], error['error_type'])
+    return dict(status='degraded', error=error, retry_at=(now + timedelta(minutes=10)).isoformat())
 
 
 def result_recovery_window(now, *, include_before_first=False):
@@ -172,103 +199,111 @@ def build_result_coverage(*, now, policy=None, event_ids=None, after_id=0, limit
     public_reads = resolve_race_live_public_reads(event_ids=[e.pk for e in page if e._coverage_results], now=now)
     entries = []
     for event in page:
-        routes = [r for r in policy.routes if r.country_region == event.country_region
-            and normalize_name(event.racecourse) in {normalize_name(n) for names in r.venue_aliases.values() for n in names}
-            and 'result' in r.capabilities] if policy else []
-        authorized = [r for r in routes if r.valid(now) and r.provider in settings.RACE_DATA_SYNC_ENABLED_PROVIDERS
-            and r.region in settings.RACE_DATA_SYNC_ENABLED_REGIONS and 'result' in settings.RACE_DATA_SYNC_ENABLED_DATA_KINDS]
-        route_reason = policy_error or ('source_route_unavailable' if not routes else 'source_route_disabled' if not authorized else '')
-        enrollment = getattr(event, 'race_data_sync_enrollment', None)
-        lifecycle = getattr(event, 'lifecycle_control', None)
-        tracking = getattr(event, 'live_tracking', None)
-        projection = getattr(event, 'projection_control', None)
-        bindings = enrollment._coverage_bindings if enrollment else []
-        approved_sources = []
-        for source in event._coverage_sources:
-            if not (source.review_status == 'approved' and source.terms_status == 'approved'
-                    and source.automation_allowed and source.proof_network_allowed
-                    and source.valid_until and source.valid_until > now):
-                continue
-            route = next((r for r in authorized if (r.provider, r.region, r.identity_namespace) ==
-                         (source.source_key, source.region_code, source.identity_namespace)), None)
-            evidence = source.identity_fields.get('multisource_v2', {})
-            if (route and source.registry_digest == route.digest and route.permits_url(source.canonical_url)
-                    and evidence and _event_context(event, evidence, route)
-                    and not source.identity_fields.get('identity_invalidated')
-                    and not source.identity_fields.get('publication_revoked')):
-                approved_sources.append(source.pk)
-        valid_bindings = [b for b in bindings if not binding_admission_reason(
-            binding=b, route=next((r for r in authorized if r.digest == b.route_digest), None), now=now, capability='result')]
-        checkpoints = tracking._coverage_checkpoints if tracking else []
-        valid_cp = [c for c in checkpoints if any(c.source_key == b.source_identity.source_key
-            and c.registry_digest == b.route_digest and c.contract_digest == b.contract_digest for b in valid_bindings)]
-        read_state = dict(event=event, lifecycle=lifecycle, projection=projection, enrollment=enrollment,
-            legacy_active=bool(event._coverage_legacy), bindings=bindings,
-            identity_keys=[dict(namespace=k.namespace, key_sha256=k.key_sha256, key_payload=k.key_payload) for k in event._coverage_keys])
-        admission = validate_multisource_admission(event_id=event.pk, now=now, capability='result', policy=policy,
-            _read_state=read_state) if valid_bindings and not policy_error else None
-        selected_id = enrollment.source_set_manifest.get('selected', {}).get('result') if enrollment else None
-        selected = next((b for b in valid_bindings if b.pk == selected_id), None)
-        selected_cps = [c for c in valid_cp if selected and c.source_key == selected.source_identity.source_key]
-        scheduled = bool(admission and admission.admitted and tracking and tracking.tracking_enabled
-                         and tracking.next_poll_at and any(c.next_poll_at for c in selected_cps))
-        can_restore = bool(admission and admission.admitted and tracking and tracking.tracking_enabled and selected
-            and not tracking.active_attempt_token
-            and not any(c.source_key == selected.source_identity.source_key for c in checkpoints)
-            and sum(b.source_identity.source_key == selected.source_identity.source_key for b in bindings) == 1)
-        if can_restore and not event.race_datetime:
-            can_restore = any(s.pk == selected.source_identity_id and s._coverage_has_final for s in event._coverage_sources)
-        formal, public = _formal_layers(event, public_reads.get(event.pk))
-        failed = any(c.consecutive_failures or c.failure_diagnostic.get('fault') for c in valid_cp)
-        layers = dict(identity={'bound': bool(approved_sources), 'sources': approved_sources,
-                               'bindings': [b.pk for b in valid_bindings]},
-            scheduling={'ready': scheduled, 'lifecycle': bool(lifecycle and lifecycle.mode == 'enforce'),
-                        'result_checkpoints': len(valid_cp), 'failed': failed,
-                        'reason': admission.reason_code if admission else '', 'checkpoint_restorable': can_restore},
-            formal=formal, public=public)
-        checkpoint = 'time_unknown'
-        if event.race_datetime:
-            elapsed = now - event.race_datetime
-            checkpoint = ('T+30' if elapsed >= timedelta(minutes=30) else 'T+15' if elapsed >= timedelta(minutes=15)
-                          else 'after_start' if elapsed >= timedelta(0) else 'before_start')
-        age = _age(event, now)
-        gap, action = 'not_scheduled', 'discover_approved_result'
-        if public['visible']:
-            gap, action = 'complete', 'none'
-        elif formal['complete']:
-            gap, action = 'ingested_not_public', 'review_publication'
-        elif event.status in ('cancelled', 'postponed'):
-            gap, action = event.status, 'none'
-        elif blocking_multisource_manual_locks(event) or (lifecycle and lifecycle.manual_pause_reason):
-            gap, action = 'manual_pause', 'none'
-        elif projection and projection.write_owner not in ('unmanaged', 'data_sync'):
-            gap, action = 'owner_conflict', 'review_authority'
-        elif age is None:
-            gap, action = 'schedule_identity_missing', 'review_schedule'
-        elif (event.race_datetime and now < event.race_datetime) or age < 0:
-            gap, action = 'awaiting_start', 'none'
-        elif event.race_datetime and checkpoint == 'after_start':
-            gap, action = 'awaiting_first_check', 'none'
-        elif route_reason:
-            gap, action = 'source_not_authorized', 'review_source'
-        elif age > 7:
-            gap, action = 'outside_recovery_window', 'review_evidence'
-        elif scheduled:
-            gap, action = ('scheduled_failed', 'existing_retry') if failed else ('scheduled_pending', 'existing_poll')
-        elif enrollment:
-            gap, action = 'scheduling_incomplete', 'restore_missing_checkpoint' if can_restore else 'review_controls'
-        elif formal['rows']:
-            gap, action = 'formal_incomplete', 'review_result_integrity'
-        discovery = (event.source_refs or {}).get('source_discovery_v2', {})
-        entries.append(dict(event_id=event.pk, priority=event.priority, local_date=str(event.local_date or ''),
-            checkpoint=checkpoint, gap=gap, action=action, reason=route_reason, layers=layers,
-            triage=_triage(checkpoint, gap, valid_cp, discovery), routes=[r.digest for r in authorized],
-            discovery={'next_poll_at': discovery.get('next_poll_at'),
-                'outcomes': [{'reason': o.get('reason'), 'provider': o.get('provider')} for o in discovery.get('last_outcomes', [])]},
-            time_evidence='scheduled' if event.race_datetime else 'unknown_require_final_evidence'))
+        try:
+            routes = [r for r in policy.routes if r.country_region == event.country_region
+                and normalize_name(event.racecourse) in {normalize_name(n) for names in r.venue_aliases.values() for n in names}
+                and 'result' in r.capabilities] if policy else []
+            authorized = [r for r in routes if r.valid(now) and r.provider in settings.RACE_DATA_SYNC_ENABLED_PROVIDERS
+                and r.region in settings.RACE_DATA_SYNC_ENABLED_REGIONS and 'result' in settings.RACE_DATA_SYNC_ENABLED_DATA_KINDS]
+            route_reason = policy_error or ('source_route_unavailable' if not routes else 'source_route_disabled' if not authorized else '')
+            enrollment = getattr(event, 'race_data_sync_enrollment', None)
+            lifecycle = getattr(event, 'lifecycle_control', None)
+            tracking = getattr(event, 'live_tracking', None)
+            projection = getattr(event, 'projection_control', None)
+            bindings = enrollment._coverage_bindings if enrollment else []
+            approved_sources = []
+            for source in event._coverage_sources:
+                if not (source.review_status == 'approved' and source.terms_status == 'approved'
+                        and source.automation_allowed and source.proof_network_allowed
+                        and source.valid_until and source.valid_until > now):
+                    continue
+                route = next((r for r in authorized if (r.provider, r.region, r.identity_namespace) ==
+                             (source.source_key, source.region_code, source.identity_namespace)), None)
+                evidence = source.identity_fields.get('multisource_v2', {})
+                if (route and source.registry_digest == route.digest and route.permits_url(source.canonical_url)
+                        and evidence and _event_context(event, evidence, route)
+                        and not source.identity_fields.get('identity_invalidated')
+                        and not source.identity_fields.get('publication_revoked')):
+                    approved_sources.append(source.pk)
+            valid_bindings = [b for b in bindings if not binding_admission_reason(
+                binding=b, route=next((r for r in authorized if r.digest == b.route_digest), None), now=now, capability='result')]
+            checkpoints = tracking._coverage_checkpoints if tracking else []
+            valid_cp = [c for c in checkpoints if any(c.source_key == b.source_identity.source_key
+                and c.registry_digest == b.route_digest and c.contract_digest == b.contract_digest for b in valid_bindings)]
+            read_state = dict(event=event, lifecycle=lifecycle, projection=projection, enrollment=enrollment,
+                legacy_active=bool(event._coverage_legacy), bindings=bindings,
+                identity_keys=[dict(namespace=k.namespace, key_sha256=k.key_sha256, key_payload=k.key_payload) for k in event._coverage_keys])
+            admission = validate_multisource_admission(event_id=event.pk, now=now, capability='result', policy=policy,
+                _read_state=read_state) if valid_bindings and not policy_error else None
+            selected_id = enrollment.source_set_manifest.get('selected', {}).get('result') if enrollment else None
+            selected = next((b for b in valid_bindings if b.pk == selected_id), None)
+            selected_cps = [c for c in valid_cp if selected and c.source_key == selected.source_identity.source_key]
+            scheduled = bool(admission and admission.admitted and tracking and tracking.tracking_enabled
+                             and tracking.next_poll_at and any(c.next_poll_at for c in selected_cps))
+            can_restore = bool(admission and admission.admitted and tracking and tracking.tracking_enabled and selected
+                and not tracking.active_attempt_token
+                and not any(c.source_key == selected.source_identity.source_key for c in checkpoints)
+                and sum(b.source_identity.source_key == selected.source_identity.source_key for b in bindings) == 1)
+            if can_restore and not event.race_datetime:
+                can_restore = any(s.pk == selected.source_identity_id and s._coverage_has_final for s in event._coverage_sources)
+            formal, public = _formal_layers(event, public_reads.get(event.pk))
+            failed = any(c.consecutive_failures or c.failure_diagnostic.get('fault') for c in valid_cp)
+            layers = dict(identity={'bound': bool(approved_sources), 'sources': approved_sources,
+                                   'bindings': [b.pk for b in valid_bindings]},
+                scheduling={'ready': scheduled, 'lifecycle': bool(lifecycle and lifecycle.mode == 'enforce'),
+                            'result_checkpoints': len(valid_cp), 'failed': failed,
+                            'reason': admission.reason_code if admission else '', 'checkpoint_restorable': can_restore},
+                formal=formal, public=public)
+            checkpoint = 'time_unknown'
+            if event.race_datetime:
+                elapsed = now - event.race_datetime
+                checkpoint = ('T+30' if elapsed >= timedelta(minutes=30) else 'T+15' if elapsed >= timedelta(minutes=15)
+                              else 'after_start' if elapsed >= timedelta(0) else 'before_start')
+            age = _age(event, now)
+            gap, action = 'not_scheduled', 'discover_approved_result'
+            if public['visible']:
+                gap, action = 'complete', 'none'
+            elif formal['complete']:
+                gap, action = 'ingested_not_public', 'review_publication'
+            elif event.status in ('cancelled', 'postponed'):
+                gap, action = event.status, 'none'
+            elif blocking_multisource_manual_locks(event) or (lifecycle and lifecycle.manual_pause_reason):
+                gap, action = 'manual_pause', 'none'
+            elif projection and projection.write_owner not in ('unmanaged', 'data_sync'):
+                gap, action = 'owner_conflict', 'review_authority'
+            elif age is None:
+                gap, action = 'schedule_identity_missing', 'review_schedule'
+            elif (event.race_datetime and now < event.race_datetime) or age < 0:
+                gap, action = 'awaiting_start', 'none'
+            elif event.race_datetime and checkpoint == 'after_start':
+                gap, action = 'awaiting_first_check', 'none'
+            elif route_reason:
+                gap, action = 'source_not_authorized', 'review_source'
+            elif age > 7:
+                gap, action = 'outside_recovery_window', 'review_evidence'
+            elif scheduled:
+                gap, action = ('scheduled_failed', 'existing_retry') if failed else ('scheduled_pending', 'existing_poll')
+            elif enrollment:
+                gap, action = 'scheduling_incomplete', 'restore_missing_checkpoint' if can_restore else 'review_controls'
+            elif formal['rows']:
+                gap, action = 'formal_incomplete', 'review_result_integrity'
+            discovery = (event.source_refs or {}).get('source_discovery_v2', {})
+            entries.append(dict(event_id=event.pk, priority=event.priority, local_date=str(event.local_date or ''),
+                checkpoint=checkpoint, gap=gap, action=action, reason=route_reason, layers=layers,
+                triage=_triage(checkpoint, gap, valid_cp, discovery), routes=[r.digest for r in authorized],
+                discovery={'next_poll_at': discovery.get('next_poll_at'),
+                    'outcomes': [{'reason': o.get('reason'), 'provider': o.get('provider')} for o in discovery.get('last_outcomes', [])]},
+                time_evidence='scheduled' if event.race_datetime else 'unknown_require_final_evidence'))
+        except RECOVERABLE_DATA_ERRORS as exc:
+            failure = coverage_failure(exc, now=now, stage='report_event', event_id=event.pk)
+            entries.append(dict(event_id=event.pk, priority=event.priority, local_date=str(event.local_date or ''),
+                checkpoint='time_unknown', gap='coverage_error', action='review_data', triage='review_data',
+                layers={}, **failure))
+    failures = [r for r in entries if r.get('status') == 'degraded']
     return dict(as_of=now.isoformat(), total=len(entries), denominator_total=total, truncated=len(ids) > limit,
                 next_after_id=ids[limit - 1] if len(ids) > limit else None,
-                counts=dict(Counter(r['gap'] for r in entries)), entries=entries)
+                counts=dict(Counter(r['gap'] for r in entries)), entries=entries,
+                **(dict(status='degraded', failures=failures, retry_at=(now + timedelta(minutes=10)).isoformat()) if failures else {}))
 
 
 def restore_missing_result_checkpoint(*, event_id, policy, now):
@@ -307,7 +342,8 @@ def restore_missing_result_checkpoint(*, event_id, policy, now):
 
 
 def reconcile_result_coverage(*, now, policy=None, apply=False, fetcher=None, event_ids=None,
-                              after_id=0, limit=REPORT_PAGE_SIZE):
+                              after_id=0, limit=REPORT_PAGE_SIZE, budget=None):
+    budget = budget if budget is not None else CoverageBudget()
     flag = 'RACE_DATA_RESULT_RECOVERY_ENABLED' if apply else 'RACE_DATA_RESULT_COVERAGE_SHADOW_ENABLED'
     if not getattr(settings, flag, False):
         return {'enabled': False, 'reason': 'recovery_disabled' if apply else 'shadow_disabled'}
@@ -319,16 +355,29 @@ def reconcile_result_coverage(*, now, policy=None, apply=False, fetcher=None, ev
                 policy = adapters.load_multisource_policy(now=now)
             except (OSError, ValueError, TypeError):
                 return {'enabled': True, 'mode': 'recovery', **report, 'repairs': [], 'recovery': {'attempted': 0}}
-        repair_rows = [r for r in report['entries'] if r['action'] == 'restore_missing_checkpoint'][:CYCLE_BATCH_SIZE]
-        report['repairs'] = [restore_missing_result_checkpoint(event_id=r['event_id'], policy=policy, now=now)
-            for r in repair_rows]
+        repair_rows = [r for r in report['entries'] if r['action'] == 'restore_missing_checkpoint'][:budget.remaining]
+        report['repairs'] = []
+        for row in repair_rows:
+            budget.consume()
+            try:
+                repair = restore_missing_result_checkpoint(event_id=row['event_id'], policy=policy, now=now)
+            except RECOVERABLE_DATA_ERRORS as exc:
+                repair = dict(event_id=row['event_id'], action='repair_failed',
+                    **coverage_failure(exc, now=now, stage='restore_checkpoint', event_id=row['event_id']))
+            report['repairs'].append(repair)
         ids = [r['event_id'] for r in report['entries'] if r['action'] == 'discover_approved_result']
         report['recovery'] = discover_multisource_events(now=now, policy=policy, fetcher=fetcher, event_ids=ids,
-            result_recovery=True, max_events=max(0, CYCLE_BATCH_SIZE - len(report['repairs'])))
+            result_recovery=True, max_events=budget.remaining, _on_attempt=budget.consume)
+        failed = [r for r in report['repairs'] + report['recovery'].get('outcomes', []) if r.get('status') == 'degraded']
+        if failed:
+            report.update(status='degraded', failures=report.get('failures', []) + failed,
+                          retry_at=(now + timedelta(minutes=10)).isoformat())
+        report['budget_used'] = budget.used
     return {'enabled': True, 'mode': 'recovery' if apply else 'shadow', **report}
 
 
-def run_periodic_result_coverage(*, now, policy=None, fetcher=None):
+def run_periodic_result_coverage(*, now, policy=None, fetcher=None, budget=None):
+    budget = budget if budget is not None else CoverageBudget()
     apply = getattr(settings, 'RACE_DATA_RESULT_RECOVERY_ENABLED', False)
     if not apply and not getattr(settings, 'RACE_DATA_RESULT_COVERAGE_SHADOW_ENABLED', False):
         return {'enabled': False, 'reason': 'coverage_disabled'}
@@ -346,7 +395,7 @@ def run_periodic_result_coverage(*, now, policy=None, fetcher=None):
         pages = max(1, ceil(window_total / CYCLE_BATCH_SIZE))
         offset = (int(now.timestamp()) // 600 % pages) * CYCLE_BATCH_SIZE
         ids = list(window.order_by('priority', 'pk').values_list('pk', flat=True)[offset:offset + CYCLE_BATCH_SIZE])
-    report = reconcile_result_coverage(now=now, policy=policy, apply=apply, fetcher=fetcher, event_ids=ids)
+    report = reconcile_result_coverage(now=now, policy=policy, apply=apply, fetcher=fetcher, event_ids=ids, budget=budget)
     report.update(window_total=window_total, batch_limit=CYCLE_BATCH_SIZE, cadence_seconds=600)
     if apply:
         for row in report.get('entries', []):
@@ -359,7 +408,8 @@ def run_periodic_result_coverage(*, now, policy=None, fetcher=None):
                     continue
                 refs['result_coverage_v1'] = dict(checked_at=now.isoformat(), checkpoint=row['checkpoint'],
                     first_checked_at=previous.get('first_checked_at', now.isoformat()),
-                    gap=row['gap'], action=row['action'], triage=row['triage'])
+                    gap=row['gap'], action=row['action'], triage=row['triage'],
+                    failures=[f.get('error') for f in report.get('failures', []) if f.get('event_id') == event.pk])
                 event.source_refs = refs
                 event.save(update_fields=('source_refs', 'updated_at'))
     return report

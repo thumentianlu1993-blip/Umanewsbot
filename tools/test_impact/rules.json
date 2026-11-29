@@ -1613,7 +1613,8 @@
       "infrastructure"
     ],
     "server/stable/services/us_flat_results.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/services/us_flat_collection.py": [
       "us_source_collection",
@@ -1654,11 +1655,13 @@
       "us_source_collection"
     ],
     "server/stable/services/us_public_fields.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/services/us_race_source.py": [
       "us_source_collection",
-      "module:stable.test_result_coverage_replay"
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/services/us_release.py": [
       "us_source_collection"

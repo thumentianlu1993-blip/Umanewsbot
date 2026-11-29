@@ -78,7 +78,20 @@
         "status": "scratched",
         "position": null
       }
-    ]
+    ],
+    "verified_actual_jockeys": {
+      "1": "岩田 望来",
+      "2": "C.デムーロ",
+      "3": "松山 弘平",
+      "4": "杉原 誠人",
+      "5": "武 豊",
+      "6": "坂井 瑠星",
+      "7": "西村 淳也",
+      "8": "北村 友一",
+      "10": "J.モレイラ",
+      "11": "小林 美駒"
+    },
+    "jockey_truth_basis": "JRA official result table: all 10 starters, independent raw HTML row reading; scratched horse excluded from actual rider assertions"
   },
   {
     "id": 587,
@@ -140,7 +153,17 @@
         "status": "scratched",
         "position": null
       }
-    ]
+    ],
+    "verified_actual_jockeys": {
+      "1": "Luis Saez",
+      "6": "Flavien Prat",
+      "7": "Emmanuel Esquivel",
+      "8": "Junior Alvarado",
+      "3": "Brian Jr Hernandez",
+      "2": "Jose Ortiz",
+      "5": "Walter Rodriguez"
+    },
+    "jockey_truth_basis": "DRF chart SaezL/PratF plus Churchill Downs release explicitly names Flavien Prat on Stand By Me"
   },
   {
     "id": 593,
@@ -220,7 +243,20 @@
         "status": "scratched",
         "position": null
       }
-    ]
+    ],
+    "verified_actual_jockeys": {
+      "9": "Junior Alvarado",
+      "7": "Jose Ortiz",
+      "5": "Mario Gutierrez",
+      "6": "Edgar Morales",
+      "2": "Manuel Franco",
+      "3": "Brian Jr Hernandez",
+      "8": "John Velazquez",
+      "11": "Luis Saez",
+      "4": "Flavien Prat",
+      "1": "Walter Rodriguez"
+    },
+    "jockey_truth_basis": "DRF chart Dragoon Guard Gutierrez Mario and OriginalSin SaezL; PP 10 is not program number 11"
   },
   {
     "id": 604,
@@ -306,6 +342,20 @@
         "status": "scratched",
         "position": null
       }
-    ]
+    ],
+    "verified_actual_jockeys": {
+      "1": "John Velazquez",
+      "6": "Kazushi Kimura",
+      "10": "Mike Smith",
+      "9": "Emisael Jaramillo",
+      "4": "Victor Espinoza",
+      "8": "Umberto Rispoli",
+      "11": "Ricardo Gonzalez",
+      "7": "Joel Rosario",
+      "5": "Juan Hernandez",
+      "3": "Armando Ayuso",
+      "2": "Abel Lezcano"
+    },
+    "jockey_truth_basis": "Del Mar official results J. Velazquez/K. Kimura/M. Smith plus DRF chart VelazquezJR/KimuraK/SmithME; full given names corroborated by same-race SL"
   }
 ]

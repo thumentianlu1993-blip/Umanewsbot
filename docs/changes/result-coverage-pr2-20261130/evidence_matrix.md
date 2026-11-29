@@ -15,6 +15,12 @@
 
 ## 当前确认的新分支
 
+第二轮独立 review 补充：第一轮只核对马号、马名、名次和退赛，遗漏实际骑师字段。Golden Rod #6 Stand By Me 的 DRF 原行是 `StandbyMe ... PratF`，Churchill Downs 赛后稿对应 Flavien Prat；SL 同场记录仍为 Tyler Gaffalione。已确认原合并逻辑无条件取补表骑师。修复后为 Flavien Prat，来源记录同时保留 chart 原文及冲突旧值。这里是当前原件的字段根因，不扩写为当时发现失败的根因。
+
+`cases.json` 的 `verified_actual_jockeys` 按原文独立核对四场全部实际出赛马：京都 10、Golden Rod 7、Clark 10、Seabiscuit 11，共 38 匹。日本依据 JRA 原表完整骑师字段；美国逐匹对照 DRF 赛后列，姓名展开再核同场 SL，Golden Rod 换骑师另有主办方文字佐证，Del Mar 官方全表提供交叉验证。没有把实现函数的返回值用作唯一真值。Clark 反向保护固定 #11 Original Sin 为 Luis Saez（chart 的 PP 10 不是节目号）、#5 Dragoon Guard 为 Mario Gutierrez（chart 为 `Gutierrez Mario`），避免只适配无空格缩写。
+
+四场正式表及 HTML 已增加上述逐匹骑师断言。美国退赛行不生成“实际骑师”；JRA 原有取消行保留官方原表语义，不把其列出的报名骑师计入 38 匹实际骑乘验收。无 chart 骑师、同姓首字母多解及补表冲突另用明确合成数据测试：不可靠实际值为空，多解保留 chart 原文。完整逐马来源、冲突及重复回放回执见第二轮收据。
+
 Golden Rod 与 Clark 当前 DRF/SL 使用含赞助商的正式全称，而 TOBA 留存赛程使用短名。原采集入口不认可这些名称：关闭恢复开关仍为旧 `not_published`；开启但未补映射时 `us_result_path_unresolved`。返修仅按 **赛场 + 日期 + 级别 + 完整短名** 绑定两场已证实全称，不引入全局模糊匹配或任意去赞助词。日期、赛场、级别、赛名变化或重复 chart 均拒绝；chart 内部身份、名单和退赛门禁继续运行。
 
 TOBA 本次真实请求返回 **403**，没有绕过限制。离线回放复用 11 月 11 日既有赛程原件中三条原始行，仅提供名称/日期/场地；未添加赢家、场次或人数，不把它称为最终权威结果。本次四场真实回放没有走合成 TOBA final-anchor 分支；该分支仍由独立 BEL 合成样例验证。

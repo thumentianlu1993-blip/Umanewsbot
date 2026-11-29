@@ -1,4 +1,6 @@
-# PR 2 返修验收收据
+# PR 2 第一轮返修验收收据
+
+本页保留 50a69158 候选的历史收据；当前第二轮返修结果见 [validation_r2.md](validation_r2.md)。
 
 依赖基线：`2f1da945a75f35381af87f4b382dad8830493ead`。被退回初版：`d1bd506ab105385030aad9936f36f0556e7c17cc`。工作树：`/Users/mentianlu/.codex/worktrees/result-coverage-pr2-20261130/umanews`；分支：`codex/result-coverage-pr2-20261130`。PR 1 工作树仍在原 SHA 且干净，未修改或推送。
 

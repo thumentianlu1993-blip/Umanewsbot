@@ -163,6 +163,19 @@ class ResultCoverageEvidenceTests(TestCase):
             self.assertIn(name,cells[2].get_text(' ',strip=True))
             if status=='scratched':self.assertIn('退赛',cells[0].get_text())
             else:self.assertEqual(cells[0].get_text(strip=True),str(position))
+        riders={}
+        for number,want in self.case['verified_actual_jockeys'].items():
+            formal=self.event.results.get(horse_number=number)
+            html=next(r for r in html_rows if r.select('td')[1].get_text(strip=True)==number)
+            self.assertEqual(''.join(formal.jockey_name.split()),''.join(want.split()))
+            self.assertIn(''.join(want.split()),''.join(html.get_text().split()))
+            if self.event.pk != 130:
+                evidence=formal.raw_payload['field_provenance']['jockey_evidence']
+                self.assertEqual(evidence['source']['url'],DOCUMENTS[evidence['source']['url']]['url'])
+                self.assertEqual(evidence['source']['sha256'],DOCUMENTS[evidence['source']['url']]['fixture_sha256'])
+                self.assertTrue(evidence['chart_raw'])
+            riders[number]=formal.jockey_name
+        print('PR2_ACTUAL_JOCKEY_RECEIPT='+json.dumps(dict(event_id=self.event.pk,riders=riders),ensure_ascii=False,sort_keys=True))
         self.assertEqual(models.RaceEventRevisionPublication.objects.filter(revision__event=self.event).count(),1)
         report=self.periodic()
         self.assertEqual(report['entries'][0]['gap'],'complete')
@@ -177,6 +190,60 @@ class ResultCoverageEvidenceTests(TestCase):
         self.cas=True
         self.assertTrue(self.normal_task_claim()['processed'])
         self.assert_official_database_public()
+
+    def test_actual_jockey_conflict_provenance_and_replay_are_stable(self):
+        self.prepare(587)
+        self.assertTrue(self.normal_task_claim()['processed'])
+        rider=self.event.results.get(horse_number='6')
+        self.assertEqual(rider.jockey_name,'Flavien Prat')
+        evidence=rider.raw_payload['field_provenance']['jockey_evidence']
+        self.assertEqual(evidence['chart_raw'],'PratF')
+        self.assertEqual(evidence['supplement_reported'],'Tyler Gaffalione')
+        self.assertTrue(evidence['supplement_conflict'])
+        self.assertEqual(evidence['name_source']['sha256'],DOCUMENTS[evidence['name_source']['url']]['fixture_sha256'])
+        models.RaceEventLiveProviderCheckpoint.objects.filter(tracking__event=self.event,data_kind='result').update(next_poll_at=NOW)
+        models.RaceEventLiveTracking.objects.filter(event=self.event).update(next_poll_at=NOW)
+        self.assertTrue(self.normal_task_claim()['processed'])
+        self.assertEqual(models.RaceEventRevision.objects.filter(event=self.event).count(),1)
+        self.assert_official_database_public()
+
+    def test_jockey_flag_off_and_missing_or_ambiguous_chart_evidence(self):
+        from stable.services.us_race_source import fetch_us_observation
+        from stable.services import us_flat_collection as collection
+        from stable.services import us_flat_results as flat
+        self.prepare(604)
+        real=flat.parse_sporting_life
+        def wrong_supplement(raw,identity):
+            parsed=real(raw,identity)
+            parsed['runners'][0]['jockey']='Tyler Gaffalione'
+            return parsed
+        def fetch():
+            return fetch_us_observation(event=self.event,route=self.route,now=NOW,fetcher=self.fetch,kind='result')['roster'][0]
+        with patch.object(collection,'parse_sporting_life',side_effect=wrong_supplement):
+            with override_settings(RACE_DATA_RESULT_RECOVERY_ENABLED=False):
+                old=fetch()
+                self.assertEqual(old['jockey_name'],'Tyler Gaffalione')
+                self.assertNotIn('jockey_evidence',old['field_provenance'])
+            repaired=fetch()
+            self.assertEqual(repaired['jockey_name'],'VelazquezJR')
+            self.assertTrue(repaired['field_provenance']['jockey_evidence']['supplement_conflict'])
+        real_chart=flat.parse_chart
+        for raw in ('', '?', 'Unknown'):
+            def missing(body,identity):
+                parsed=real_chart(body,identity);parsed['runners'][0]['jockey_raw']=raw;return parsed
+            with self.subTest(raw=raw),patch.object(collection,'parse_chart',side_effect=missing):
+                row=fetch()
+                self.assertEqual(row['jockey_name'],'')
+                self.assertEqual(row['field_provenance']['jockey_evidence']['basis'],'actual_jockey_unavailable')
+        def ambiguous(raw,identity):
+            parsed=real(raw,identity)
+            parsed['scratches'][0]['jockey']='James Velazquez'
+            return parsed
+        with patch.object(collection,'parse_sporting_life',side_effect=ambiguous):
+            row=fetch()
+            self.assertEqual(row['jockey_name'],'VelazquezJR')
+            self.assertEqual(row['field_provenance']['jockey_evidence']['name_candidates'],2)
+        self.assertEqual(self.event.results.count(),0)
 
     def directory_recovery(self,event_id):
         self.prepare(event_id);self.remove_registration();self.directory_lag=True

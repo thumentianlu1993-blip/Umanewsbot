@@ -27,6 +27,12 @@ def source_observation(result, *, target, sources, route, now):
     for row in rows:
         row['field_provenance'].update(source_url=primary['url'],
             odds_source='DRF',odds_observed_at=sources['chart']['fetched_at'])
+        jockey = row['field_provenance'].get('jockey_evidence')
+        if jockey is not None:
+            jockey['source'] = sources['chart']
+            jockey['supplement_source'] = sources['supplement']
+            if jockey['name_expansion'] == 'unique_same_race':
+                jockey['name_source'] = sources['supplement']
     evidence = dict(kind='us_independent_final_roster',row_count=len(rows),runner_count=result['runner_count'],
         sources=sources,roster_sha256=canonical_sha([(r['number'],r['horse_name']) for r in rows]))
     if result.get('runner_count_evidence'):

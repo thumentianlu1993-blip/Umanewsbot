@@ -324,7 +324,42 @@ def parse_abr(raw, identity):
     return dict(runners=runners, scratches=scratches, provider='americas_best_racing')
 
 
-def merge_result(chart, supplement, *, expected_count):
+def _chart_jockey_matches(raw, name):
+    """DRF 姓在前的缩写/全名，与同场姓名的姓和已知首字母核对。"""
+    tokens = name.split()
+    suffixes = [key(t) for t in tokens if key(t) in {'jr', 'sr', 'ii', 'iii'}]
+    tokens = [t for t in tokens if key(t) not in {'jr', 'sr', 'ii', 'iii'}]
+    if len(tokens) < 2 or not all(key(t) for t in tokens):
+        return False
+    surname = key(tokens[-1])
+    compact = re.sub(r'[\s.]', '', raw)
+    if key(compact) == surname + ''.join(key(t) for t in tokens[:-1]) + ''.join(suffixes):
+        return True
+    # 不按相似度猜姓名；额外中间名首字母可在补表省略，同场多解不展开。
+    if key(compact[:len(surname)]) != surname:
+        return False
+    tail = compact[len(surname):]
+    match = re.fullmatch(r'([A-Z]{1,3})(Jr|Sr|II|III)?', tail)
+    initials = ''.join(key(t)[0].upper() for t in tokens[:-1])
+    return bool(match and match[1].startswith(initials)
+                and (not suffixes or key(match[2] or '') == ''.join(suffixes)))
+
+
+def _actual_chart_jockey(row, other, candidates):
+    raw = str(row.get('jockey_raw') or '').strip()
+    reported = other.get('jockey', '')
+    reliable = bool(re.search('[A-Za-z]', raw) and key(raw) not in {'unknown', 'na', 'none', 'tba', 'unavailable'})
+    names = sorted({name for name in candidates if name and reliable and _chart_jockey_matches(raw, name)})
+    value = names[0] if len(names) == 1 else raw if reliable else ''
+    evidence = dict(basis='chart_actual' if reliable else 'actual_jockey_unavailable',
+        chart_raw=raw, value=value, supplement_reported=reported,
+        supplement_conflict=bool(reliable and reported and not _chart_jockey_matches(raw, reported)),
+        name_expansion='unique_same_race' if len(names) == 1 else 'unexpanded',
+        name_candidates=len(names))
+    return value, evidence
+
+
+def merge_result(chart, supplement, *, expected_count, prefer_chart_jockey=False):
     if len(chart['runners']) != expected_count or len(supplement['runners']) != expected_count:
         raise ValueError('us_result_count_mismatch')
     supplement_rows = {horse_key(r['horse_name']): r for r in supplement['runners']}
@@ -339,9 +374,13 @@ def merge_result(chart, supplement, *, expected_count):
             other.update(placing=None, status='did_not_finish')
         if (row['placing'], row['status']) != (other['placing'], other['status']):
             raise ValueError('us_result_placing_mismatch:' + other['horse_name'])
-        if not other['jockey'] or not other['trainer']:
+        if (not prefer_chart_jockey and not other['jockey']) or not other['trainer']:
             raise ValueError('us_result_people_missing')
-        rows.append(dict(row, **other))
+        merged = dict(row, **other)
+        if prefer_chart_jockey:
+            merged['jockey'], merged['jockey_evidence'] = _actual_chart_jockey(row, other,
+                [r.get('jockey', '') for r in supplement['runners'] + supplement['scratches']])
+        rows.append(merged)
     numbers = [r['program_number'] for r in rows]
     if len(numbers) != len(set(numbers)):
         raise ValueError('us_result_program_duplicate')
