@@ -54,7 +54,8 @@
       "stable.test_race_data_sync_repair",
       "stable.test_race_data_sync_r0_postgres",
       "stable.test_race_multisource_jra",
-      "stable.test_result_identity_replay"
+      "stable.test_result_identity_replay",
+      "stable.test_result_coverage_replay"
     ],
     "historical_batch": [
       "stable.test_historical_batch_pipeline",
@@ -1099,6 +1100,9 @@
     ],
     "module:stable.test_result_identity_replay": [
       "stable.test_result_identity_replay"
+    ],
+    "module:stable.test_result_coverage_replay": [
+      "stable.test_result_coverage_replay"
     ]
   },
   "dependencies": {
@@ -3432,6 +3436,12 @@
       "domains": [
         "module:stable.test_result_identity_replay"
       ]
+    },
+    "server/stable/test_result_coverage_replay.py": {
+      "label": "stable.test_result_coverage_replay",
+      "domains": [
+        "module:stable.test_result_coverage_replay"
+      ]
     }
   },
   "profiles": {
@@ -3806,7 +3816,8 @@
     "stable.test_historical_target_reconciliation": "django",
     "stable.test_uk_identity_recovery": "django",
     "stable.test_race_collection_failures": "django",
-    "stable.test_result_identity_replay": "django"
+    "stable.test_result_identity_replay": "django",
+    "stable.test_result_coverage_replay": "django"
   },
   "allowed_skips": {
     "stable.test_historical_race_detail_direct_urls.HistoricalRaceDetailDirectUrlTests.test_sporting_life_real_cache_preserves_structured_non_finish_statuses": {

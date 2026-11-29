@@ -416,6 +416,7 @@ def _get_or_fetch_shared_snapshot(
     sleeper: Callable[[float], Any],
     fetcher: Callable[[], tuple[dict[str, Any], int, int]],
     waiter_max_polls: int = _SNAPSHOT_WAITER_MAX_POLLS,
+    _allow_cas_recovery: bool = True,
 ) -> tuple[dict[str, Any], str]:
     cache_key = build_snapshot_cache_key(
         provider=provider,
@@ -524,6 +525,17 @@ def _get_or_fetch_shared_snapshot(
             now=completed_at,
         )
         if published.action != "published":
+            if (data_kind == "result" and _allow_cas_recovery
+                    and getattr(settings, "RACE_DATA_RESULT_RECOVERY_ENABLED", False)):
+                # 不复用本 worker 已失去代次的响应。重新通过原租约读取当前代次，
+                # 同 key 的有效完整原件优先；否则仍须重新领取并通过容量/来源预算。
+                return _get_or_fetch_shared_snapshot(
+                    provider=provider, region=region, scope_key=scope_key, data_kind=data_kind,
+                    registry_digest=registry_digest, run_id=run_id + ":cas-recovery",
+                    now=completed_at, proposed_requests=proposed_requests, clock=clock,
+                    sleeper=sleeper, fetcher=fetcher, waiter_max_polls=waiter_max_polls,
+                    _allow_cas_recovery=False,
+                )
             raise _ProviderSyncError("snapshot_publish_cas_stale")
         if previous_artifact_sha256 != artifact_sha256:
             _delete_unreferenced_snapshot_artifact(

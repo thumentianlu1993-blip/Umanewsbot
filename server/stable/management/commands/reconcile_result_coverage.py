@@ -1,0 +1,19 @@
+"""本地/获准运行环境的只读对账入口；没有计划任务或默认写入。"""
+import json
+from django.core.management.base import BaseCommand, CommandError
+from django.utils import timezone
+from stable.services.result_coverage import reconcile_result_coverage
+
+
+class Command(BaseCommand):
+    help = '对账公开赛程四层结果；默认影子，只在 --apply 和独立开关同时开启时补登记'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--apply', action='store_true')
+        parser.add_argument('--event-id', type=int, action='append', dest='event_ids')
+
+    def handle(self, *args, **options):
+        if options['event_ids'] and any(i <= 0 for i in options['event_ids']):
+            raise CommandError('event-id must be positive')
+        result=reconcile_result_coverage(now=timezone.now(),apply=options['apply'],event_ids=options['event_ids'])
+        self.stdout.write(json.dumps(result,ensure_ascii=False,sort_keys=True))

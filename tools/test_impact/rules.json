@@ -1616,7 +1616,8 @@
       "us_source_collection"
     ],
     "server/stable/services/us_flat_collection.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_replay"
     ],
     "server/stable/management/commands/verify_us_flat_results.py": [
       "us_source_collection"
@@ -1655,7 +1656,8 @@
       "us_source_collection"
     ],
     "server/stable/services/us_race_source.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_replay"
     ],
     "server/stable/services/us_release.py": [
       "us_source_collection"
@@ -1999,6 +2001,18 @@
     ],
     "server/stable/fixtures/result_identity_20261129/README.md": [
       "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/services/result_coverage.py": [
+      "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/management/commands/reconcile_result_coverage.py": [
+      "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/services/race_data_sync_enrollment.py": [
+      "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/services/race_data_sync_providers.py": [
+      "module:stable.test_result_coverage_replay"
     ]
   },
   "symbols": {

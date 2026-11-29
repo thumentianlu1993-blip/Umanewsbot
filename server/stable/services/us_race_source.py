@@ -111,6 +111,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
     if kind != 'result':
         from .us_pre_race import fetch_preview, card_observation
         return card_observation(fetch_preview(event,route=route,now=now,fetcher=fetcher),route=route)
+    from django.conf import settings
     from .us_flat_collection import collect_flat_results
     from .us_prerelease_collection import collect_nsa
     binding=(event.source_refs or {}).get('us_target_v1',{})
@@ -124,7 +125,8 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
         results=[r for r in report['results'] if r['candidate_key']==binding['candidate_key']]
     else:
         report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
-            programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None)
+            programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
+            recover_missing=getattr(settings, 'RACE_DATA_RESULT_RECOVERY_ENABLED', False))
         results=report['results']
     if len(results)!=1:
         reasons={x.get('reason','') for x in report.get('errors',[])}

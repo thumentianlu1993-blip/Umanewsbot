@@ -2131,7 +2131,7 @@ from .race_collection_failures import attempt_scope
 
 
 @attempt_scope
-def discover_multisource_events(*, now, policy=None, fetcher=None):
+def discover_multisource_events(*, now, policy=None, fetcher=None, event_ids=None):
     from stable.services.race_data_source_adapters import (
         load_multisource_policy,
         fetch_bound_observation,
@@ -2164,6 +2164,7 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
         e
         for e in coverage["entries"]
         if e["classification"] in ("enrollment_missing", "enrolled")
+        and (event_ids is None or e["event_id"] in event_ids)
     ]
     # 持久的最早 due 排序；identity-only、失败和预算延后仍记结果，不重复占据队首。
     events = list(
@@ -2171,6 +2172,7 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
     )
     events.sort(
         key=lambda e: (
+            e.priority if event_ids is not None and getattr(settings, "RACE_DATA_RESULT_RECOVERY_ENABLED", False) else "",
             (e.source_refs or {})
             .get("source_discovery_v2", {})
             .get("next_poll_at", ""),

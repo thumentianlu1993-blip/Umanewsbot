@@ -106,7 +106,7 @@ def sl_result_url(raw, identity):
     return matches[0] if matches else None
 
 
-def chart_from_final_summary(target, raw):
+def chart_from_final_summary(target, raw, *, missing_reason="not_published"):
     """DRF月目录已上架、汇总页未更新时，以独立终报确定唯一单场身份。"""
     matches = []
     for meeting in next_data(raw)['meetings']:
@@ -121,7 +121,7 @@ def chart_from_final_summary(target, raw):
                 continue
             matches.append((parent, summary, name))
     if not matches:
-        raise ValueError('not_published')
+        raise ValueError(missing_reason)
     if len(matches) != 1:
         raise ValueError('us_sl_result_identity_ambiguous')
     parent, summary, name = matches[0]
@@ -143,6 +143,22 @@ def chart_from_final_summary(target, raw):
     return dict(url=url, track=target['venue'], date=target['local_date'], race_number=number,
                 name=target['race_name'], sporting_race_id=race_id, sporting_race_name=summary['name'],
                 sporting_scheduled_at=when.isoformat(), identity_basis='sporting_life_final_summary')
+
+
+def chart_from_final_catalogue(target):
+    """只接受本轮 TOBA 解析的终报锚点；不遍历/猜测场次，最终仍需核对 chart。"""
+    number = str(target.get('source_race_id') or '')
+    count = str(target.get('field_size_raw') or '')
+    if (not re.fullmatch(r'[1-9][0-9]?', number) or int(number) > 16
+            or not target.get('winner') or not re.fullmatch(r'[1-9][0-9]*', count)):
+        raise ValueError('us_result_path_unresolved')
+    day = date.fromisoformat(target['local_date'])
+    url = ('https://www1.drf.com/displayChart.do?filepath=/download/simulcastweekly/charts/'
+           + day.strftime('%y%m') + '/' + target['venue'] + day.strftime('%Y%m%d') + f'{int(number):02}.pdf')
+    if not flat_url_allowed(url):
+        raise ValueError('us_chart_directory_url')
+    return dict(url=url, track=target['venue'], date=target['local_date'], race_number=int(number),
+                name=target['race_name'], identity_basis='toba_final_catalogue')
 
 
 def discover_program_entries(identity, *, read, initial):
@@ -183,13 +199,14 @@ def archived_program_entries(identity, *, urls, read):
     return matches[0]
 
 
-def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None):
+def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None, recover_missing=False):
     if not isinstance(start, date) or not isinstance(end, date) or not start <= end or (end-start).days > 366:
         raise ValueError('us_date_window')
     program_sources = program_sources or {}
     programme_sources = programme_sources or {}
     sources, errors, results, pending, targets, unresolved = [], [], [], [], [], []
     catalogue_conflicts, blocked_keys = [], set()
+    catalogue_documents = {}
     def read_parse(url, parser, *args, accept=True):
         doc = store.get(url)
         try:
@@ -204,7 +221,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
         return value, doc
     for year in range(start.year, end.year+1):
         url = f'https://toba.org/graded-stakes/{year}-races/'
-        data, _ = read_parse(url, lambda body: parse_toba_calendar(body, url=url))
+        data, catalogue_document = read_parse(url, lambda body: parse_toba_calendar(body, url=url))
+        catalogue_documents[url] = catalogue_document
         targets.extend(r for r in data['items'] if r['grade'] in {'G1','G2','G3'} and start.isoformat() <= r['local_date'] <= end.isoformat())
         unresolved.extend(data['unresolved'])
         for conflict in data.get('conflicts', []):
@@ -228,6 +246,7 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
     for target in targets:
         identity = None
         identity_doc = None
+        catalogue_identity_doc = None
         result_docs = []
         try:
             today = store.now.astimezone(ZoneInfo(VENUES[target['venue']][2])).date().isoformat()
@@ -239,9 +258,16 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
             except ValueError as exc:
                 if str(exc) != 'not_published':
                     raise
-                identity, day_doc = read_parse(SL_INDEX + target['local_date'],
-                    lambda raw: chart_from_final_summary(target, raw))
-                identity_doc = day_doc
+                try:
+                    identity, day_doc = read_parse(SL_INDEX + target['local_date'],
+                        lambda raw: chart_from_final_summary(target, raw,
+                            missing_reason='us_result_path_unresolved' if recover_missing else 'not_published'))
+                    identity_doc = day_doc
+                except ValueError as missing:
+                    if not recover_missing or str(missing) != 'us_result_path_unresolved':
+                        raise
+                    identity = chart_from_final_catalogue(target)
+                    catalogue_identity_doc = catalogue_documents[target['source_url']]
             if identity['url'] in used:
                 raise ValueError('us_chart_reused_for_multiple_targets')
             used.add(identity['url'])
@@ -278,6 +304,9 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 expected_count = int(field_raw)
                 count_evidence = dict(count=expected_count, basis='toba_field', source_sha256=target['raw_sha256'])
             result = merge_result(chart, supplement, expected_count=expected_count)
+            if catalogue_identity_doc is not None and not any(
+                    r['placing'] == 1 and key(r['horse_name']) == key(target['winner']) for r in result['runners']):
+                raise ValueError('us_catalogue_winner_conflict')
             result['runner_count_evidence'] = count_evidence
             program_doc = None
             if result['gaps']:
@@ -314,6 +343,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
             provenance = {'chart': chart_doc['sha256'], 'supplement': supplement_doc['sha256']}
             if identity_doc is not None:
                 provenance['identity'] = identity_doc['sha256']
+            elif catalogue_identity_doc is not None:
+                provenance['identity'] = catalogue_identity_doc['sha256']
             if schedule_doc:provenance['schedule']=schedule_doc['sha256']
             if program_doc:
                 provenance['program'] = program_doc['sha256']
