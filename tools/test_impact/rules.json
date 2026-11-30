@@ -36,7 +36,8 @@
     "docs/changes/public-time-query-performance/ci-scope.json",
     "docs/changes/france-identity-seed/ci-scope.json",
     "docs/changes/race-grades-2025-gaps/ci-scope.json",
-    "docs/changes/tokyo-turf-display/ci-scope.json"
+    "docs/changes/tokyo-turf-display/ci-scope.json",
+    "docs/changes/result-release-integration-20261130/two-race-preview.json"
   ],
   "high_risk": [
     ".codex/agents/application.toml",
@@ -2105,6 +2106,9 @@
     ],
     "server/stable/fixtures/result_release_20261130/drf-dmr.pdf": [
       "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/flag-off-baseline.json": [
+      "module:stable.test_result_identity_replay"
     ]
   },
   "symbols": {
