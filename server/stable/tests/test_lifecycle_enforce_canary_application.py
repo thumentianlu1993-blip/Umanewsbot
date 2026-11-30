@@ -18,7 +18,7 @@ from stable.tasks import (
     advance_race_event_lifecycle_task,
     scan_due_race_event_lifecycle_task,
 )
-from stable.services.race_event_lifecycle import apply_race_lifecycle_decision
+from stable.services.race_event_lifecycle import LifecycleDecision, apply_race_lifecycle_decision
 from stable.services.race_event_lifecycle_canary import (
     CanaryError,
     build_canary_artifact,
@@ -402,6 +402,13 @@ class LifecycleEnforceCanaryApplicationTests(TestCase):
             RACE_EVENT_LIFECYCLE_MODE="enforce",
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_SHA256=self.raw_sha,
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_EVENT_IDS=ids,
+        ), patch(
+            "stable.services.race_event_lifecycle.decide_race_lifecycle",
+            # 只重建历史生产者；实际写入、provenance、关闭校验与重启拒绝均执行真实代码。
+            return_value=LifecycleDecision(
+                action="transition", to_status="finished", reason_code="time_t_plus_30",
+                effective_at=self.race_times[1] + timedelta(minutes=30),
+            ),
         ):
             from django.db import transaction
             with transaction.atomic():
@@ -449,6 +456,13 @@ class LifecycleEnforceCanaryApplicationTests(TestCase):
             RACE_EVENT_LIFECYCLE_MODE="enforce",
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_SHA256=self.raw_sha,
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_EVENT_IDS=ids,
+        ), patch(
+            "stable.services.race_event_lifecycle.decide_race_lifecycle",
+            # 只重建历史生产者；实际写入、provenance、关闭校验与重启拒绝均执行真实代码。
+            return_value=LifecycleDecision(
+                action="transition", to_status="finished", reason_code="time_t_plus_30",
+                effective_at=self.race_times[1] + timedelta(minutes=30),
+            ),
         ):
             from django.db import transaction
             with transaction.atomic():
@@ -482,6 +496,13 @@ class LifecycleEnforceCanaryApplicationTests(TestCase):
             RACE_EVENT_LIFECYCLE_MODE="enforce",
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_SHA256=self.raw_sha,
             RACE_EVENT_LIFECYCLE_ENFORCE_CANARY_EVENT_IDS=ids,
+        ), patch(
+            "stable.services.race_event_lifecycle.decide_race_lifecycle",
+            # 只重建历史生产者；实际写入、provenance、关闭校验与重启拒绝均执行真实代码。
+            return_value=LifecycleDecision(
+                action="transition", to_status="finished", reason_code="time_t_plus_30",
+                effective_at=self.race_times[1] + timedelta(minutes=30),
+            ),
         ):
             from django.db import transaction
             with transaction.atomic():
