@@ -94,6 +94,38 @@ jobs:
           SCOPE: ${{ github.event_name == 'pull_request' && 'affected' || inputs.scope }}
           REASON: ${{ inputs.reason }}
         run: python scripts/impact_ci.py --base "$BASE_SHA" --head "$HEAD_SHA" --test "$TEST_SHA" --scope "$SCOPE" --reason "$REASON" --output evidence/plan.json
+      - name: bounded-official-transport-diagnostic
+        if: github.event_name == 'workflow_dispatch' && inputs.scope == 'toolchain'
+        run: |
+          python - <<'PY'
+          import concurrent.futures, datetime, json, os, pathlib, subprocess, uuid
+          image = 'ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b'
+          subprocess.run(['docker', 'pull', image], check=True)
+          def probe(case):
+              location, scheme, host = case
+              url = f'{scheme}://{host}/ubuntu/dists/noble/InRelease'
+              name = 'ci-network-probe-' + uuid.uuid4().hex
+              if location == 'host':
+                  command = ['curl', '-fsS', '--connect-timeout', '4', '--max-time', '10', '--output', '/dev/null', '--write-out', '%{http_code} verify=%{ssl_verify_result}', url]
+              else:
+                  shell = '/usr/lib/apt/apt-helper -o Acquire::Retries=0 -o Acquire::http::Timeout=4 -o Acquire::https::Timeout=4 -o Acquire::https::CAInfo=/run/ci-ca download-file ' + url + ' /tmp/InRelease && gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg /tmp/InRelease'
+                  command = ['docker', 'run', '--rm', '--name', name, '--mount', 'type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/ci-ca,readonly', image, 'sh', '-c', shell]
+              try:
+                  result = subprocess.run(command, capture_output=True, text=True, timeout=25)
+                  return dict(location=location, scheme=scheme, host=host, code=result.returncode, output=(result.stdout+result.stderr)[-1600:])
+              except subprocess.TimeoutExpired:
+                  return dict(location=location, scheme=scheme, host=host, code=124, output='bounded probe timeout')
+              finally:
+                  if location == 'docker':
+                      subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+          cases = [(location, scheme, host) for location in ['host', 'docker'] for scheme in ['http', 'https'] for host in ['archive.ubuntu.com', 'security.ubuntu.com']]
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              rows = list(pool.map(probe, cases))
+          report = dict(at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), image=image, docker_version=subprocess.check_output(['docker', 'version', '--format', '{{json .Server.Version}}'], text=True).strip(), results=rows)
+          pathlib.Path('evidence/network-diagnostic.json').write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          assert all(row['code'] == 0 for row in rows if row['scheme'] == 'https'), 'verified official HTTPS must succeed before building'
+          PY
       - name: execute-isolated-plan
         id: execute
         if: github.event_name != 'pull_request' || vars.IMPACT_TEST_POLICY == 'active' || steps.plan.outputs.mode == 'docs-only'
