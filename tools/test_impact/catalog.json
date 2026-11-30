@@ -852,7 +852,8 @@
     ],
     "public_probe_template_adapter": [
       "stable.test_public_probe_template_adapter",
-      "stable.test_public_probe_template_glue"
+      "stable.test_public_probe_template_glue",
+      "stable.test_public_probe_template_versions"
     ],
     "responses_analysis": [
       "stable.test_responses_analysis"
@@ -3461,6 +3462,12 @@
       "domains": [
         "module:stable.test_result_release_replay"
       ]
+    },
+    "server/stable/test_public_probe_template_versions.py": {
+      "label": "stable.test_public_probe_template_versions",
+      "domains": [
+        "public_probe_template_adapter"
+      ]
     }
   },
   "profiles": {
@@ -3838,7 +3845,8 @@
     "stable.test_result_identity_replay": "django",
     "stable.test_result_coverage_replay": "django",
     "stable.test_result_coverage_evidence": "django",
-    "stable.test_result_release_replay": "django"
+    "stable.test_result_release_replay": "django",
+    "stable.test_public_probe_template_versions": "django"
   },
   "allowed_skips": {
     "stable.test_historical_race_detail_direct_urls.HistoricalRaceDetailDirectUrlTests.test_sporting_life_real_cache_preserves_structured_non_finish_statuses": {

@@ -1,0 +1,7 @@
+{
+  "synthetic_only": true,
+  "basis": "旧手写 DTO 的 carried_weight 均为空、public_display.weight 均为 missing/—；只观察缺失值的现有展示，不推断真实负磅。",
+  "column": {"key": "weight", "text": "负重"},
+  "missing_weight": {"legacy": "-", "strict_display_v1": "—"},
+  "nonempty_weight_supported": false
+}
