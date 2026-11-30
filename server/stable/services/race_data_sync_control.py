@@ -3019,7 +3019,7 @@ def _validate_multisource_claim(*, claim, now, required_data_kinds=()):
 
 
 def finish_multisource_claim(
-    *, claim, now, success, reason_code="", observation_hashes=None, retry_at=None, parser_version=""
+    *, claim, now, success, reason_code="", observation_hashes=None, retry_at=None, parser_version="", result_gate_sha256="", result_gate_details=None
 ):
     """领取者只结束自身来源；失败授权备用来源，成功后才粘滞换源。"""
     from stable.services.race_data_source_adapters import load_multisource_policy
@@ -3062,8 +3062,15 @@ def finish_multisource_claim(
                     alternate.pop(checkpoint.data_kind, None)
                     change = True
             else:
+                from .result_failure_gate import DETERMINISTIC_REASONS
+                gate_sha = (result_gate_sha256 if checkpoint.data_kind == "result"
+                    and settings.RACE_DATA_RESULT_IDENTITY_REPAIR_ENABLED
+                    and reason_code in DETERMINISTIC_REASONS else "")
                 diagnostic = failure_state(checkpoint.failure_diagnostic, reason=reason_code, now=now,
-                    parser_version=parser_version, evidence=evidence)
+                    parser_version=parser_version, evidence=evidence, semantic_sha256=gate_sha)
+                if gate_sha:
+                    diagnostic["result_gate_sha256"] = gate_sha
+                    diagnostic["result_gate_details"] = result_gate_details or {}
                 checkpoint.failure_diagnostic = diagnostic
                 checkpoint.consecutive_failures = checkpoint.consecutive_failures + 1 if diagnostic["fault"] else 0
                 checkpoint.circuit_reason = reason_code[:64]

@@ -132,7 +132,12 @@ class RaceEventLifecyclePostgresConcurrencyTests(TransactionTestCase):
         # Verify from a fresh connection
         _close_thread_conn()
         event.refresh_from_db()
-        self.assertEqual(event.status, "finished")
+        # 时间推进只能标记 running；完赛必须有赛果证据。保留并发/CAS断言。
+        self.assertEqual(event.status, "running")
+        self.assertIsNone(event.result_confirmed_at)
+        self.assertFalse(event.results.exists())
+        transition = event.lifecycle_transitions.get(record_kind="applied")
+        self.assertEqual(transition.reason_code, "time_reached_race_datetime")
         applied_count = stable_models.RaceEventLifecycleTransition.objects.filter(
             event=event, record_kind="applied"
         ).count()
@@ -258,4 +263,9 @@ class RaceEventLifecyclePostgresClaimTests(TransactionTestCase):
         self.assertEqual(result2.action, "applied")
         _close_thread_conn()
         event.refresh_from_db()
-        self.assertEqual(event.status, "finished")
+        # 时间推进只能标记 running；完赛必须有赛果证据。保留并发/CAS断言。
+        self.assertEqual(event.status, "running")
+        self.assertIsNone(event.result_confirmed_at)
+        self.assertFalse(event.results.exists())
+        transition = event.lifecycle_transitions.get(record_kind="applied")
+        self.assertEqual(transition.reason_code, "time_reached_race_datetime")

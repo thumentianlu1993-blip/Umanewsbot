@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "mode": "review_only_not_executable",
+  "dependency_commit": "2b2be1399b445e09832c1bf261fb22ad77f0d269",
+  "target_branch": "main",
+  "production_before_snapshot": null,
+  "production_event_ids": null,
+  "write_authorized": false,
+  "preconditions": [
+    "核验实际生产版本与配置、迁移、原件存储及既有授权来源",
+    "canonical 唯一对应同场 date/track/race_number，取得真实 strong identity 与当前 owner/generation/source-set",
+    "逐场 before image 和精确 mutation/rollback 清单经独立审阅，绑定最终 SHA",
+    "任一未知、不符、已有人更新或原件 SHA 变化即停止，不覆盖新数据"
+  ],
+  "targets": [
+    {
+      "canonical": "us-toba-2026-undated-391",
+      "local_date": "2026-11-29",
+      "track": "DMR",
+      "race_number": 3,
+      "expected_results": [
+        {
+          "horse_number": "7",
+          "horse_name": "Magic Time",
+          "status": "finished",
+          "position": 1,
+          "actual_jockey": "Victor Espinoza",
+          "official_actual_jockey": "Victor Espinoza"
+        },
+        {
+          "horse_number": "2",
+          "horse_name": "Observed",
+          "status": "finished",
+          "position": 2,
+          "actual_jockey": "Juan Hernandez",
+          "official_actual_jockey": "Juan Hernandez"
+        },
+        {
+          "horse_number": "5",
+          "horse_name": "Coast Highway",
+          "status": "finished",
+          "position": 3,
+          "actual_jockey": "John Velazquez",
+          "official_actual_jockey": "John Velazquez"
+        },
+        {
+          "horse_number": "3",
+          "horse_name": "Dang Son",
+          "status": "finished",
+          "position": 4,
+          "actual_jockey": "Emisael Jaramillo",
+          "official_actual_jockey": "Emisael Jaramillo"
+        },
+        {
+          "horse_number": "1",
+          "horse_name": "Haunted House",
+          "status": "finished",
+          "position": 5,
+          "actual_jockey": "Kyle Frey",
+          "official_actual_jockey": "Kyle Frey"
+        },
+        {
+          "horse_number": "6",
+          "horse_name": "Mitzman",
+          "status": "finished",
+          "position": 6,
+          "actual_jockey": "BerriosHectorI",
+          "official_actual_jockey": "Hector Berrios",
+          "display_boundary": "Preserve actual DRF spelling; supplement omits middle initial, not an invented full-name expansion"
+        },
+        {
+          "horse_number": "4",
+          "horse_name": "River In Paradise",
+          "status": "scratched",
+          "position": null,
+          "actual_jockey": "",
+          "official_actual_jockey": ""
+        }
+      ],
+      "reference": "https://tvg.equibase.com/static/chart/pdf/DMR112926USA3.pdf",
+      "reference_sha256": "58ed1c5d59a0990e6d7b141e4705f074bac30e4c7af4cb38057cf8b02d79ee08",
+      "test_only_id": 900391,
+      "expected_final_rows": 7,
+      "planned_effect": "仅目标赛果正式行、确认和 publication；必要控制登记须以生产 before image 单列，不改报名骑师和权威赛时",
+      "rollback": "仅按本次 before/after 与 owner/CAS 恢复目标新增/修改行；当前只验证本地 savepoint，未测试生产恢复"
+    },
+    {
+      "canonical": "us-toba-2026-undated-382",
+      "local_date": "2026-11-29",
+      "track": "CD",
+      "race_number": 11,
+      "expected_results": [
+        {
+          "horse_number": "4",
+          "horse_name": "Takethemoneyhoney",
+          "status": "finished",
+          "position": 1,
+          "actual_jockey": "Eliseo Ruiz",
+          "official_actual_jockey": "Eliseo Ruiz"
+        },
+        {
+          "horse_number": "3",
+          "horse_name": "Conceit",
+          "status": "finished",
+          "position": 2,
+          "actual_jockey": "Junior Alvarado",
+          "official_actual_jockey": "Junior Alvarado"
+        },
+        {
+          "horse_number": "10",
+          "horse_name": "Look Forward",
+          "status": "finished",
+          "position": 3,
+          "actual_jockey": "Edgar Morales",
+          "official_actual_jockey": "Edgar Morales"
+        },
+        {
+          "horse_number": "6",
+          "horse_name": "Pronghorn",
+          "status": "finished",
+          "position": 4,
+          "actual_jockey": "Jose Ortiz",
+          "official_actual_jockey": "Jose Ortiz"
+        },
+        {
+          "horse_number": "2",
+          "horse_name": "Anna's Promise",
+          "status": "finished",
+          "position": 5,
+          "actual_jockey": "Walter Rodriguez",
+          "official_actual_jockey": "Walter Rodriguez"
+        },
+        {
+          "horse_number": "7",
+          "horse_name": "Queen's Martini",
+          "status": "finished",
+          "position": 6,
+          "actual_jockey": "Florent Geroux",
+          "official_actual_jockey": "Florent Geroux"
+        },
+        {
+          "horse_number": "9",
+          "horse_name": "Union Mist",
+          "status": "finished",
+          "position": 7,
+          "actual_jockey": "Brian Jr Hernandez",
+          "official_actual_jockey": "Brian Jr Hernandez"
+        },
+        {
+          "horse_number": "1",
+          "horse_name": "Roswell",
+          "status": "finished",
+          "position": 8,
+          "actual_jockey": "Luis Saez",
+          "official_actual_jockey": "Luis Saez"
+        },
+        {
+          "horse_number": "5",
+          "horse_name": "Miss Authentic",
+          "status": "scratched",
+          "position": null,
+          "actual_jockey": "",
+          "official_actual_jockey": ""
+        },
+        {
+          "horse_number": "8",
+          "horse_name": "Just Singing",
+          "status": "scratched",
+          "position": null,
+          "actual_jockey": "",
+          "official_actual_jockey": ""
+        }
+      ],
+      "reference": "https://tvg.equibase.com/static/chart/pdf/CD112926USA11.pdf",
+      "reference_sha256": "f6f587593134e2e4d58af227815ba72dd48adaacc22fae49f37f9443cf2c2a99",
+      "test_only_id": 900382,
+      "expected_final_rows": 10,
+      "planned_effect": "仅目标赛果正式行、确认和 publication；必要控制登记须以生产 before image 单列，不改报名骑师和权威赛时",
+      "rollback": "仅按本次 before/after 与 owner/CAS 恢复目标新增/修改行；当前只验证本地 savepoint，未测试生产恢复"
+    }
+  ]
+}

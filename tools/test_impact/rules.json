@@ -36,7 +36,8 @@
     "docs/changes/public-time-query-performance/ci-scope.json",
     "docs/changes/france-identity-seed/ci-scope.json",
     "docs/changes/race-grades-2025-gaps/ci-scope.json",
-    "docs/changes/tokyo-turf-display/ci-scope.json"
+    "docs/changes/tokyo-turf-display/ci-scope.json",
+    "docs/changes/result-release-integration-20261130/two-race-preview.json"
   ],
   "high_risk": [
     ".codex/agents/application.toml",
@@ -1613,10 +1614,15 @@
       "infrastructure"
     ],
     "server/stable/services/us_flat_results.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/services/us_flat_collection.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/management/commands/verify_us_flat_results.py": [
       "us_source_collection"
@@ -1652,10 +1658,14 @@
       "us_source_collection"
     ],
     "server/stable/services/us_public_fields.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/services/us_race_source.py": [
-      "us_source_collection"
+      "us_source_collection",
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
     ],
     "server/stable/services/us_release.py": [
       "us_source_collection"
@@ -1941,6 +1951,185 @@
     ],
     "server/stable/management/commands/inspect_race_collection_failures.py": [
       "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/services/result_runner_identity.py": [
+      "module:stable.test_result_identity_replay",
+      "race_results",
+      "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/services/result_failure_gate.py": [
+      "module:stable.test_result_identity_replay",
+      "race_results",
+      "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/jra-static.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/605-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/cases.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/documents.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-1.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-2.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/131-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-1.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-2.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/605-0.pdf": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/603-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/131-0.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/599-3.html": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/provenance.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/README.md": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/services/result_coverage.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/management/commands/reconcile_result_coverage.py": [
+      "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/services/race_data_sync_enrollment.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/services/race_data_sync_providers.py": [
+      "module:stable.test_result_coverage_replay"
+    ],
+    "server/stable/services/race_data_sync_admission.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/tasks.py": [
+      "module:stable.test_result_coverage_replay",
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/ad2377f19f9561c4.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/5fdec49f46da6485.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/7a4e919c49ecb1cd.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/toba-cached-calendar.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/e553a36b2c1b9f9d.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/f532064ce02f3d93.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/b2f1eb4fd517cc18.pdf": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/e97052f2fb716dfd.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/cases.json": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/documents.json": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/375f91968447aef4.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/b16c8c258c4c5ce3.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/.gitattributes": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_coverage_20261130/ce4ea882a6eac076.html": [
+      "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_release_20261130/eq-cd-chart.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/toba-retained.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/eq-dmr-chart.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-dmr.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-index.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-cd.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-index.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/cases.json": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/documents.json": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-cd.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-dmr.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_identity_20261129/flag-off-baseline.json": [
+      "module:stable.test_result_identity_replay"
+    ],
+    "server/stable/testing_public_probe/versioned.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/test_public_probe_template_versions.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/evidence-contract.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/display-delta.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/manifest.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/envelope.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/contract.json": [
+      "public_probe_template_adapter"
     ]
   },
   "symbols": {

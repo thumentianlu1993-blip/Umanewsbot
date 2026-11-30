@@ -286,16 +286,16 @@ def retain_evidence(payload, *, now):
             os.close(directory)
 
 
-def failure_state(previous, *, reason, now, parser_version='', evidence=None):
+def failure_state(previous, *, reason, now, parser_version='', evidence=None, semantic_sha256=''):
     reason = safe_code(reason)
     previous = previous if isinstance(previous, dict) else {}
     evidence = evidence if evidence is not None else retain_evidence(evidence_payload(), now=now)
-    fingerprint = hashlib.sha256(_encoded([reason, parser_version, evidence.get('content_sha256', evidence.get('sha256', ''))])).hexdigest()
+    fingerprint = hashlib.sha256(_encoded([reason, parser_version, semantic_sha256 or evidence.get('content_sha256', evidence.get('sha256', ''))])).hexdigest()
     same = previous.get('fingerprint') == fingerprint and not previous.get('resolved_at')
     count = min(int(previous.get('attempts', 0)) + 1, 1000000) if same else 1
     category_attempts = min(int(previous.get('category_attempts', 0)) + 1, 1000000) if previous.get('category') == category(reason) and not previous.get('resolved_at') else 1
     return dict(category=category(reason), category_attempts=category_attempts, reason=reason, fault=is_fault(reason), fingerprint=fingerprint,
-                attempts=count, repeated_content=bool(same and evidence.get('sha256')),
+                attempts=count, repeated_content=bool(same and (semantic_sha256 or evidence.get('sha256'))),
                 first_seen=previous.get('first_seen', now.isoformat()) if same else now.isoformat(),
                 last_seen=now.isoformat(), parser_version=parser_version[:128], evidence=evidence,
                 needs_attention=category(reason) in {'identity', 'configuration', 'access'} or

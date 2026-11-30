@@ -27,6 +27,12 @@ def source_observation(result, *, target, sources, route, now):
     for row in rows:
         row['field_provenance'].update(source_url=primary['url'],
             odds_source='DRF',odds_observed_at=sources['chart']['fetched_at'])
+        jockey = row['field_provenance'].get('jockey_evidence')
+        if jockey is not None:
+            jockey['source'] = sources['chart']
+            jockey['supplement_source'] = sources['supplement']
+            if jockey['name_expansion'] == 'unique_same_race':
+                jockey['name_source'] = sources['supplement']
     evidence = dict(kind='us_independent_final_roster',row_count=len(rows),runner_count=result['runner_count'],
         sources=sources,roster_sha256=canonical_sha([(r['number'],r['horse_name']) for r in rows]))
     if result.get('runner_count_evidence'):
@@ -111,6 +117,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
     if kind != 'result':
         from .us_pre_race import fetch_preview, card_observation
         return card_observation(fetch_preview(event,route=route,now=now,fetcher=fetcher),route=route)
+    from django.conf import settings
     from .us_flat_collection import collect_flat_results
     from .us_prerelease_collection import collect_nsa
     binding=(event.source_refs or {}).get('us_target_v1',{})
@@ -124,7 +131,8 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
         results=[r for r in report['results'] if r['candidate_key']==binding['candidate_key']]
     else:
         report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
-            programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None)
+            programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
+            recover_missing=getattr(settings, 'RACE_DATA_RESULT_RECOVERY_ENABLED', False))
         results=report['results']
     if len(results)!=1:
         reasons={x.get('reason','') for x in report.get('errors',[])}
