@@ -1,0 +1,75 @@
+{
+  "4d4569e06386e7f6318ddafab5dcaacbf0ab82f8f64068cc249181095f4afb29": {
+    "file": "131-0.html",
+    "original_sha256": "5de56be4261a1c150b24a8ddc141c3cb884792fbed381cb4be94cd6045ee6c8d",
+    "fixture_sha256": "1995e7cd4f7ae8d219c2e649f7d1b9cccd43cce4ffc7c88c0ce97fb1201f5024",
+    "transform": "仅保留完整赛事表与表内真实链接，UTF-8 重编码"
+  },
+  "b90728cd07a94e2d2d323443f08599e3e6ea78c19495765e355d70a5ae2fa0ff": {
+    "file": "131-1.html",
+    "original_sha256": "52f8afb674c3e16fa3e61ffdd5c3b2260a52b67bcbaf14508e1d5ce1914d1553",
+    "fixture_sha256": "e5210b7064b57af4646e30e2c4c23c3a28e1017575290e425f542faad5b00bb0",
+    "transform": "仅保留完整赛事表与表内真实链接，UTF-8 重编码"
+  },
+  "b16c8c258c4c5ce3e235acb1b2f6e7a9dc2e985efa86c14148a7103ac3659b87": {
+    "file": "599-0.html",
+    "original_sha256": "dfdba3538e6e59eda7387c9bb3956477f16002d944338ece54221da7af6105da",
+    "fixture_sha256": "b8b6e6c4eba034e165fad2204f50303839b742b65c31c80b78a3c2fa77b46b62",
+    "transform": "仅保留三场原始 chart 索引行"
+  },
+  "bace8a4246eafe436fbf15344092dc38d3c8ab019330fa103a61823109691cfc": {
+    "file": "599-1.pdf",
+    "original_sha256": "5b375cf7d76bedb0ced9f1d45c7aeee7e01a6e7a9f93b63f30f0f77e6f1eb027",
+    "fixture_sha256": "5b375cf7d76bedb0ced9f1d45c7aeee7e01a6e7a9f93b63f30f0f77e6f1eb027",
+    "transform": "原始 PDF"
+  },
+  "ce4ea882a6eac076d8c38491c615f374deb7db733a39bb5df98ce6d2d31c74e7": {
+    "file": "599-2.html",
+    "original_sha256": "8261d61a78bf66cb96ef741e623fd9816c447be25c000e7ee159a0ffa4d9ae66",
+    "fixture_sha256": "d271cf7a4c505da643193f6c97d9fae12aa9669cd0bb384d245c684524fea920",
+    "transform": "仅保留原始 NEXT_DATA JSON"
+  },
+  "dc07e1f8fb8f5e11ef1207d3e365f6eeec1ced5f3b8063a5f573bd5839532106": {
+    "file": "599-3.html",
+    "original_sha256": "887cb8c49cc69fba396b85bf10ed6aba02a8fb1f79db8147f44fb6e1fd9caf35",
+    "fixture_sha256": "466e1fc92eedb5aa9c690dad5966c15ff54bc7e286a0b4b81a055d5699ce95b6",
+    "transform": "仅保留原始 NEXT_DATA JSON"
+  },
+  "5fdec49f46da648533d1c65cbce6b2cb8f3b7556bd2b265092f34487ebe243c1": {
+    "file": "603-0.html",
+    "original_sha256": "c15fe3be0d6eea3f4c41eec0d70c170766d2bcee69904b44bb309af832f6cb24",
+    "fixture_sha256": "e6f64f46b64150408754f7ef69c3c4b006ce8bca545b067a4c85f0a65eefbaf0",
+    "transform": "仅保留原始 NEXT_DATA JSON"
+  },
+  "9fdd4b9375a92a5d27167fd725b02592d19412856e77cc81b98ea2721c015f5e": {
+    "file": "603-1.html",
+    "original_sha256": "534fa13ca476c46757919908f6cadc58260e4f99414fb6502d2ac06c47b0ad6c",
+    "fixture_sha256": "0e959f6feb502789572f5d93be6e0c2438c88f2e09498465addb70b07526b662",
+    "transform": "仅保留原始 NEXT_DATA JSON"
+  },
+  "a46c22dc9d9b19ac283f3ff5e78c157e1dd9e3df613bcfec415a1a187a25177c": {
+    "file": "603-2.pdf",
+    "original_sha256": "907f534efb8fa0b84781d7654b10c5f7186385fa3a7124f4d55a05e33a5fc7dd",
+    "fixture_sha256": "907f534efb8fa0b84781d7654b10c5f7186385fa3a7124f4d55a05e33a5fc7dd",
+    "transform": "原始 PDF"
+  },
+  "307d87bffee176a7149afdf4acb17afae51919523e8e37c144a9478409ef632c": {
+    "file": "605-0.pdf",
+    "original_sha256": "979b1ed27c5c11103a47ba9bb7f07bd3ca5ba0424d5dc1e6c97708a6fb7ee927",
+    "fixture_sha256": "979b1ed27c5c11103a47ba9bb7f07bd3ca5ba0424d5dc1e6c97708a6fb7ee927",
+    "transform": "原始 PDF"
+  },
+  "4798b8418d00dba6c4a550034faf10cb9d53c74d12386ba50832e5b961c2965e": {
+    "file": "605-1.html",
+    "original_sha256": "6cb54ce0680714d49486f4159a2ba30eb1bf97e9b4d7bc04028de1beeb583e8e",
+    "fixture_sha256": "2b7a9e7958a62588eb828b129aaabe7089d89992adff3b476db2c74295ab9839",
+    "transform": "仅保留原始 NEXT_DATA JSON"
+  },
+  "3dbec95e504c499b7660bc92e732ff6c4eb492d77c4a6d41734e054e34e0b98f": {
+    "file": "jra-static.html",
+    "url": "https://jra.jp/datafile/seiseki/g1/jc/result/jc2026.html",
+    "original_sha256": "c32b3f61393a31abbceb77b97f1857f3d0934cc7bf05ec851c57c913507acc7a",
+    "fixture_sha256": "3911fe6884aacf6703399921985c5aa14734c426599f5314333eff2838fecbb4",
+    "transform": "原始 Shift-JIS 解码后仅保留完整赛果表，UTF-8 重编码；去除一行无语义混合缩进"
+  }
+}

@@ -1907,7 +1907,7 @@ def rebind_multisource_enrollment(*, event_id, policy, now, expected_route_diges
         }
 
 
-def build_multisource_coverage(*, now, policy):
+def build_multisource_coverage(*, now, policy, event_ids=None, exclude_result_recovery_window=False):
     """分母来自公开 canonical calendar；状态分类守恒，未知日期不补猜。"""
     from django.db.models import Q
     from stable.services.race_source_identity import normalize_name
@@ -1929,7 +1929,12 @@ def build_multisource_coverage(*, now, policy):
             )
         )
     )
-    for event in queryset.order_by("pk").iterator(chunk_size=200):
+    if event_ids is not None:
+        queryset = queryset.filter(pk__in=event_ids)
+    if exclude_result_recovery_window:
+        from .result_coverage import result_recovery_window
+        queryset = queryset.exclude(result_recovery_window(now, include_before_first=True))
+    for event in queryset.select_related('race_data_sync_enrollment', 'lifecycle_control', 'projection_control').order_by("pk").iterator(chunk_size=200):
         routes = [
             r
             for r in policy.routes
@@ -1953,9 +1958,9 @@ def build_multisource_coverage(*, now, policy):
             else:
                 if age < -30 or age > 7:
                     continue
-        enrollment = models.RaceDataSyncEnrollment.objects.filter(event=event).first()
-        lifecycle = models.RaceEventLifecycleControl.objects.filter(event=event).first()
-        control = models.RaceEventProjectionControl.objects.filter(event=event).first()
+        enrollment = getattr(event, 'race_data_sync_enrollment', None)
+        lifecycle = getattr(event, 'lifecycle_control', None)
+        control = getattr(event, 'projection_control', None)
         if not reason:
             if blocking_multisource_manual_locks(event) or (
                 lifecycle and lifecycle.manual_pause_reason
@@ -2131,7 +2136,9 @@ from .race_collection_failures import attempt_scope
 
 
 @attempt_scope
-def discover_multisource_events(*, now, policy=None, fetcher=None):
+def discover_multisource_events(*, now, policy=None, fetcher=None, event_ids=None,
+                               result_recovery=False, max_events=20,
+                               exclude_result_recovery_window=False, _on_attempt=None):
     from stable.services.race_data_source_adapters import (
         load_multisource_policy,
         fetch_bound_observation,
@@ -2150,6 +2157,12 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
         or not settings.RACE_DATA_SYNC_ENABLED
     ):
         return {"enabled": False, "reason": "disabled"}
+    if result_recovery and not getattr(settings, 'RACE_DATA_RESULT_RECOVERY_ENABLED', False):
+        return {"enabled": False, "reason": "recovery_disabled"}
+    if not 0 <= max_events <= 20:
+        raise ValueError('discovery_batch_invalid')
+    if max_events == 0:
+        return dict(enabled=True, attempted=0, outcomes=[], reason='budget_deferred')
     try:
         policy = policy or load_multisource_policy(now=now)
     except (ValueError, TypeError, OSError) as exc:
@@ -2157,13 +2170,15 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
         stage_multisource_policy_incident(now=now, reason=str(exc))
         return {"enabled": True, "reason": "multisource_policy_unavailable"}
     resolve_multisource_policy_incident(now=now)
-    coverage = build_multisource_coverage(now=now, policy=policy)
+    coverage = build_multisource_coverage(now=now, policy=policy, event_ids=event_ids,
+        exclude_result_recovery_window=exclude_result_recovery_window)
     # 抓取候选仍受 policy 窗口约束；告警由独立全公开赛事对账统一负责。
     # policy 到期或 provider 无路线时也不能缩小监控分母。
     eligible = [
         e
         for e in coverage["entries"]
         if e["classification"] in ("enrollment_missing", "enrolled")
+        and (event_ids is None or e["event_id"] in event_ids)
     ]
     # 持久的最早 due 排序；identity-only、失败和预算延后仍记结果，不重复占据队首。
     events = list(
@@ -2171,6 +2186,7 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
     )
     events.sort(
         key=lambda e: (
+            e.priority if event_ids is not None and getattr(settings, "RACE_DATA_RESULT_RECOVERY_ENABLED", False) else "",
             (e.source_refs or {})
             .get("source_discovery_v2", {})
             .get("next_poll_at", ""),
@@ -2203,147 +2219,181 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
     outcomes = []
     processed = 0
     for event in events:
-        if processed >= 20:
+        if processed >= max_events:
             outcomes.append(dict(event_id=event.pk, reason="budget_deferred"))
             continue
-        token = secrets.token_hex(16)
-        with transaction.atomic():
-            models.RaceEventLifecycleControl.objects.select_for_update().filter(
-                event=event
-            ).first()
-            event = models.RaceEvent.objects.select_for_update().get(pk=event.pk)
-            state = dict((event.source_refs or {}).get("source_discovery_v2", {}))
-            if state.get("next_poll_at") and aware(state["next_poll_at"]) > now:
-                outcomes.append(dict(event_id=event.pk, reason="not_due"))
-                continue
-            if state.get("lease_until") and aware(state["lease_until"]) > now:
-                outcomes.append(dict(event_id=event.pk, reason="lease_active"))
-                continue
-            state.update(
-                token=token, lease_until=(now + timedelta(seconds=90)).isoformat()
-            )
-            event.source_refs = {
-                **(event.source_refs or {}),
-                "source_discovery_v2": state,
-            }
-            event.save(update_fields=("source_refs", "updated_at"))
-        processed += 1
-        row = next(e for e in eligible if e["event_id"] == event.pk)
-        routes = [
-            r
-            for r in policy.routes
-            if r.digest in row["routes"]
-            and r.capabilities
-            and r.valid(now)
-            and r.provider in settings.RACE_DATA_SYNC_ENABLED_PROVIDERS
-            and r.region in settings.RACE_DATA_SYNC_ENABLED_REGIONS
-        ]
-        routes.sort(key=lambda r: (r.tiebreak_order, r.provider, r.region))
-        all_routes = routes
-        route_diagnostics = {k: v for k, v in state.get('failure_diagnostics', {}).items()
-                             if k in {r.digest for r in policy.routes}}
-        def retry_not_before(route):
-            diagnostic = route_diagnostics.get(route.digest, {})
-            if diagnostic.get('resolved_at') or not diagnostic.get('retry_not_before'):
-                return None
-            try:
-                return aware(diagnostic['retry_not_before'])
-            except (TypeError, ValueError):
-                return None
-        offset = state.get("route_cursor", 0) % max(1, len(routes))
-        rotated = routes[offset:] + routes[:offset]
-        routes = [r for r in rotated if retry_not_before(r) is None or retry_not_before(r) <= now][:2]
-        recovery = recover_legacy_rotated_multisource(event_id=event.pk, policy=policy, now=now)
-        results = []
-        if recovery.action != "unchanged":
-            results.append(dict(reason=recovery.reason_code, action=recovery.action))
-            routes = []
-        for route in routes:
-            reset_capture()
-            try:
-                if not settings.RACE_DATA_SYNC_ALLOW_NETWORK:
-                    raise ValueError("network_disabled")
-                value = fetch_bound_observation(
-                    event=event, route=route, now=now, fetcher=fetcher
-                )
-                decision = attach_multisource_observation(
-                    value, policy=policy, now=timezone.now(), discovery_token=token
-                )
-                if decision.action not in {'acquired', 'attached', 'replay'}:
-                    raise ValueError(decision.reason_code or 'identity_not_applied')
-                if route.digest in route_diagnostics:
-                    route_diagnostics[route.digest] = {**route_diagnostics[route.digest], 'resolved_at': timezone.now().isoformat(), 'needs_attention': False}
-                results.append(
-                    dict(
-                        provider=route.provider,
-                        reason=decision.reason_code or decision.action,
-                    )
-                )
-            except (ValueError, RuntimeError, OSError) as exc:
-                from .race_collection_failures import capture_exception
-                capture_exception(exc)
-                reason = safe_code(str(exc))
-                previous = route_diagnostics.get(route.digest, {})
-                failed_at = max(now, timezone.now())
-                diagnostic = failure_state(previous, reason=reason, now=failed_at, parser_version=route.parser_version)
-                supplied_retry = getattr(exc, 'retry_after', None)
-                if not isinstance(supplied_retry, datetime) or timezone.is_naive(supplied_retry):
-                    supplied_retry = failed_at
-                diagnostic['retry_not_before'] = max(supplied_retry, failed_at + delay(reason,
-                    attempts=diagnostic['category_attempts'] if diagnostic['category']=='network' else diagnostic['attempts'],
-                    repeated=diagnostic['repeated_content'])).isoformat()
-                route_diagnostics[route.digest] = diagnostic
-                results.append(
-                    dict(
-                        provider=route.provider,
-                        failure_diagnostic=diagnostic,
-                        reason=(
-                            reason
-                            if re.fullmatch("[a-z0-9_-]{1,64}", reason)
-                            else "source_parse_failed"
-                        ),
-                    )
-                )
-        with transaction.atomic():
-            models.RaceEventLifecycleControl.objects.select_for_update().filter(
-                event=event
-            ).first()
-            event = models.RaceEvent.objects.select_for_update().get(pk=event.pk)
-            current = dict((event.source_refs or {}).get("source_discovery_v2", {}))
-            if current.get("token") == token:
-                age = (
-                    now.astimezone(ZoneInfo(event.timezone_name)).date()
-                    - event.local_date
-                ).days
-                interval = (
-                    timedelta(hours=6)
-                    if age > 0
-                    else (
-                        timedelta(minutes=10)
-                        if age == 0
-                        else timedelta(hours=1 if age == -1 else 3)
-                    )
-                )
-                next_due = now + interval
-                route_due = [retry_not_before(r) for r in all_routes]
-                if route_due and all(at is not None and at > now for at in route_due):
-                    next_due = max(next_due, min(route_due))
-                current.update(
-                    token="",
-                    lease_until=None,
-                    next_poll_at=next_due.isoformat(),
-                    failure_diagnostics=route_diagnostics,
-                    route_cursor=offset + len(routes),
-                    last_outcomes=results,
-                    last_checked_at=now.isoformat(),
+        try:
+            token = secrets.token_hex(16)
+            with transaction.atomic():
+                models.RaceEventLifecycleControl.objects.select_for_update().filter(
+                    event=event
+                ).first()
+                event = models.RaceEvent.objects.select_for_update().get(pk=event.pk)
+                state = dict((event.source_refs or {}).get("source_discovery_v2", {}))
+                stage_due = False
+                if result_recovery:
+                    from .result_coverage import recovery_schedule_reason
+                    reason = recovery_schedule_reason(event, now)
+                    if reason:
+                        outcomes.append(dict(event_id=event.pk, reason=reason))
+                        continue
+                    if event.race_datetime:
+                        boundary = event.race_datetime + timedelta(minutes=30 if now >= event.race_datetime + timedelta(minutes=30) else 15)
+                        stage_due = not state.get('last_checked_at') or aware(state['last_checked_at']) < boundary
+                # 补偿节点可以提前普通发现间隔，不能越过下面的逐来源 Retry-After。
+                if state.get("next_poll_at") and aware(state["next_poll_at"]) > now and not stage_due:
+                    outcomes.append(dict(event_id=event.pk, reason="not_due"))
+                    continue
+                if state.get("lease_until") and aware(state["lease_until"]) > now:
+                    outcomes.append(dict(event_id=event.pk, reason="lease_active"))
+                    continue
+                state.update(
+                    token=token, lease_until=(now + timedelta(seconds=90)).isoformat()
                 )
                 event.source_refs = {
                     **(event.source_refs or {}),
-                    "source_discovery_v2": current,
+                    "source_discovery_v2": state,
                 }
                 event.save(update_fields=("source_refs", "updated_at"))
-        outcome = dict(event_id=event.pk, reason="checked", sources=results)
-        if recovery.action != "unchanged":
-            outcome.update(action=recovery.action, reason=recovery.reason_code)
-        outcomes.append(outcome)
+            if _on_attempt is not None:
+                _on_attempt()
+            processed += 1
+            row = next(e for e in eligible if e["event_id"] == event.pk)
+            routes = [
+                r
+                for r in policy.routes
+                if r.digest in row["routes"]
+                and r.capabilities
+                and r.valid(now)
+                and r.provider in settings.RACE_DATA_SYNC_ENABLED_PROVIDERS
+                and r.region in settings.RACE_DATA_SYNC_ENABLED_REGIONS
+            ]
+            routes.sort(key=lambda r: (r.tiebreak_order, r.provider, r.region))
+            all_routes = routes
+            route_diagnostics = {k: v for k, v in state.get('failure_diagnostics', {}).items()
+                                 if k in {r.digest for r in policy.routes}}
+            def retry_not_before(route):
+                diagnostic = route_diagnostics.get(route.digest, {})
+                if diagnostic.get('resolved_at') or not diagnostic.get('retry_not_before'):
+                    return None
+                try:
+                    return aware(diagnostic['retry_not_before'])
+                except (TypeError, ValueError):
+                    return None
+            offset = state.get("route_cursor", 0) % max(1, len(routes))
+            rotated = routes[offset:] + routes[:offset]
+            routes = [r for r in rotated if retry_not_before(r) is None or retry_not_before(r) <= now][:2]
+            recovery = recover_legacy_rotated_multisource(event_id=event.pk, policy=policy, now=now)
+            results = []
+            if recovery.action != "unchanged":
+                results.append(dict(reason=recovery.reason_code, action=recovery.action))
+                routes = []
+            for route in routes:
+                reset_capture()
+                try:
+                    if not settings.RACE_DATA_SYNC_ALLOW_NETWORK:
+                        raise ValueError("network_disabled")
+                    value = fetch_bound_observation(
+                        event=event, route=route, now=now, fetcher=fetcher
+                    )
+                    if result_recovery:
+                        with transaction.atomic():
+                            current_event, _ = _lock_multisource_event(event.pk)
+                            if recovery_schedule_reason(current_event, now):
+                                raise ValueError('result_recovery_schedule_changed')
+                            if current_event.race_datetime is None and not (
+                                    value.get('result_phase') in ('official', 'corrected') and value.get('roster_complete') is True):
+                                raise ValueError('not_published')
+                            decision = attach_multisource_observation(value, policy=policy,
+                                now=timezone.now(), discovery_token=token)
+                    else:
+                        decision = attach_multisource_observation(
+                            value, policy=policy, now=timezone.now(), discovery_token=token
+                        )
+                    if decision.action not in {'acquired', 'attached', 'replay'}:
+                        raise ValueError(decision.reason_code or 'identity_not_applied')
+                    if route.digest in route_diagnostics:
+                        route_diagnostics[route.digest] = {**route_diagnostics[route.digest], 'resolved_at': timezone.now().isoformat(), 'needs_attention': False}
+                    results.append(
+                        dict(
+                            provider=route.provider,
+                            reason=decision.reason_code or decision.action,
+                        )
+                    )
+                except (ValueError, RuntimeError, OSError) as exc:
+                    from .race_collection_failures import capture_exception
+                    capture_exception(exc)
+                    reason = safe_code(str(exc))
+                    previous = route_diagnostics.get(route.digest, {})
+                    failed_at = max(now, timezone.now())
+                    diagnostic = failure_state(previous, reason=reason, now=failed_at, parser_version=route.parser_version)
+                    supplied_retry = getattr(exc, 'retry_after', None)
+                    if not isinstance(supplied_retry, datetime) or timezone.is_naive(supplied_retry):
+                        supplied_retry = failed_at
+                    diagnostic['retry_not_before'] = max(supplied_retry, failed_at + delay(reason,
+                        attempts=diagnostic['category_attempts'] if diagnostic['category']=='network' else diagnostic['attempts'],
+                        repeated=diagnostic['repeated_content'])).isoformat()
+                    route_diagnostics[route.digest] = diagnostic
+                    results.append(
+                        dict(
+                            provider=route.provider,
+                            failure_diagnostic=diagnostic,
+                            reason=(
+                                reason
+                                if re.fullmatch("[a-z0-9_-]{1,64}", reason)
+                                else "source_parse_failed"
+                            ),
+                        )
+                    )
+            with transaction.atomic():
+                models.RaceEventLifecycleControl.objects.select_for_update().filter(
+                    event=event
+                ).first()
+                event = models.RaceEvent.objects.select_for_update().get(pk=event.pk)
+                current = dict((event.source_refs or {}).get("source_discovery_v2", {}))
+                if current.get("token") == token:
+                    age = (
+                        now.astimezone(ZoneInfo(event.timezone_name)).date()
+                        - event.local_date
+                    ).days
+                    interval = (
+                        timedelta(hours=6)
+                        if age > 0
+                        else (
+                            timedelta(minutes=10)
+                            if age == 0
+                            else timedelta(hours=1 if age == -1 else 3)
+                        )
+                    )
+                    next_due = now + interval
+                    if result_recovery:
+                        boundary = event.race_datetime + timedelta(minutes=30) if event.race_datetime else None
+                        next_due = boundary if boundary and now < boundary else now + timedelta(minutes=10)
+                    route_due = [retry_not_before(r) for r in all_routes]
+                    if route_due and all(at is not None and at > now for at in route_due):
+                        next_due = max(next_due, min(route_due))
+                    current.update(
+                        token="",
+                        lease_until=None,
+                        next_poll_at=next_due.isoformat(),
+                        failure_diagnostics=route_diagnostics,
+                        route_cursor=offset + len(routes),
+                        last_outcomes=results,
+                        last_checked_at=now.isoformat(),
+                    )
+                    event.source_refs = {
+                        **(event.source_refs or {}),
+                        "source_discovery_v2": current,
+                    }
+                    event.save(update_fields=("source_refs", "updated_at"))
+            outcome = dict(event_id=event.pk, reason="checked", sources=results)
+            if recovery.action != "unchanged":
+                outcome.update(action=recovery.action, reason=recovery.reason_code)
+            outcomes.append(outcome)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            if not result_recovery:
+                raise
+            from .result_coverage import coverage_failure
+            outcomes.append(dict(event_id=event.pk, reason='recovery_data_error',
+                **coverage_failure(exc, now=now, stage='discover_event', event_id=event.pk)))
     return dict(enabled=True, coverage=coverage, attempted=processed, outcomes=outcomes)

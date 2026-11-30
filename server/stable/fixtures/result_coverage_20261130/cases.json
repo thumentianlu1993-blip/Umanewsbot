@@ -1,0 +1,361 @@
+[
+  {
+    "id": 130,
+    "name": "ラジオNIKKEI杯京都2歳ステークス",
+    "country_region": "japan",
+    "racecourse": "京都",
+    "venue": "kyoto",
+    "timezone_name": "Asia/Tokyo",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T15:40:00+09:00",
+    "url": "https://www.jra.go.jp/datafile/seiseki/replay/2026/107.html",
+    "scratches": 1,
+    "official_basis": "JRA full result table; local roster scaffold derived from this table, not historical racecard",
+    "expected": [
+      {
+        "horse_number": "6",
+        "horse_name": "ゴールデンプロミス",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "ノヴァヴェローチェ",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "ショウナンバトレニ",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "シャローチャンプ",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "ポルトブルー",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "アーケントレイル",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "ドラゴンバルド",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "エトワールハマー",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "フェイマスジャズ",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "サノノキセキ",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "ネーロノワール",
+        "status": "scratched",
+        "position": null
+      }
+    ],
+    "verified_actual_jockeys": {
+      "1": "岩田 望来",
+      "2": "C.デムーロ",
+      "3": "松山 弘平",
+      "4": "杉原 誠人",
+      "5": "武 豊",
+      "6": "坂井 瑠星",
+      "7": "西村 淳也",
+      "8": "北村 友一",
+      "10": "J.モレイラ",
+      "11": "小林 美駒"
+    },
+    "jockey_truth_basis": "JRA official result table: all 10 starters, independent raw HTML row reading; scratched horse excluded from actual rider assertions"
+  },
+  {
+    "id": 587,
+    "name": "GOLDEN ROD S.",
+    "country_region": "united_states",
+    "racecourse": "Churchill Downs",
+    "venue": "CD",
+    "timezone_name": "America/New_York",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T17:25:00-05:00",
+    "scratches": 1,
+    "official_basis": "Churchill Downs release full order plus Breezy scratched; DRF chart confirms, program numbers independently read from Sporting Life JSON",
+    "expected": [
+      {
+        "horse_number": "1",
+        "horse_name": "Spectacular Sam",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Stand By Me",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Tiger Baby",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Wharfie",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Juana Margarita",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Dazzling",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Tulsi",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Breezy",
+        "status": "scratched",
+        "position": null
+      }
+    ],
+    "verified_actual_jockeys": {
+      "1": "Luis Saez",
+      "6": "Flavien Prat",
+      "7": "Emmanuel Esquivel",
+      "8": "Junior Alvarado",
+      "3": "Brian Jr Hernandez",
+      "2": "Jose Ortiz",
+      "5": "Walter Rodriguez"
+    },
+    "jockey_truth_basis": "DRF chart SaezL/PratF plus Churchill Downs release explicitly names Flavien Prat on Stand By Me"
+  },
+  {
+    "id": 593,
+    "name": "CLARK S.",
+    "country_region": "united_states",
+    "racecourse": "Churchill Downs",
+    "venue": "CD",
+    "timezone_name": "America/New_York",
+    "date": "2026-11-27",
+    "race_datetime": "2026-11-27T17:54:00-05:00",
+    "scratches": 1,
+    "official_basis": "DRF full result chart and scratch Chunk of Gold; program numbers independently read from Sporting Life JSON, not chart PP",
+    "expected": [
+      {
+        "horse_number": "9",
+        "horse_name": "Bracket Buster",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Caldera",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Dragoon Guard",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "This Is Uscar",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Leading Change",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Who Dey",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "Willy D's",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "Original Sin",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Iron Dome",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "1",
+        "horse_name": "Sir Greylind",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "Chunk Of Gold",
+        "status": "scratched",
+        "position": null
+      }
+    ],
+    "verified_actual_jockeys": {
+      "9": "Junior Alvarado",
+      "7": "Jose Ortiz",
+      "5": "Mario Gutierrez",
+      "6": "Edgar Morales",
+      "2": "Manuel Franco",
+      "3": "Brian Jr Hernandez",
+      "8": "John Velazquez",
+      "11": "Luis Saez",
+      "4": "Flavien Prat",
+      "1": "Walter Rodriguez"
+    },
+    "jockey_truth_basis": "DRF chart Dragoon Guard Gutierrez Mario and OriginalSin SaezL; PP 10 is not program number 11"
+  },
+  {
+    "id": 604,
+    "name": "SEABISCUIT H.",
+    "country_region": "united_states",
+    "racecourse": "Del Mar",
+    "venue": "DMR",
+    "timezone_name": "America/Los_Angeles",
+    "date": "2026-11-28",
+    "race_datetime": "2026-11-28T16:35:00-08:00",
+    "scratches": 1,
+    "official_basis": "Del Mar official full order and scratch Timayyyy, DRF chart; program numbers independently read from Sporting Life JSON; country suffixes preserved in original",
+    "expected": [
+      {
+        "horse_number": "1",
+        "horse_name": "Souper Forces",
+        "status": "finished",
+        "position": 1
+      },
+      {
+        "horse_number": "6",
+        "horse_name": "Silius",
+        "status": "finished",
+        "position": 2
+      },
+      {
+        "horse_number": "10",
+        "horse_name": "Cabo Spirit",
+        "status": "finished",
+        "position": 3
+      },
+      {
+        "horse_number": "9",
+        "horse_name": "Namaron",
+        "status": "finished",
+        "position": 4
+      },
+      {
+        "horse_number": "4",
+        "horse_name": "Astronomer",
+        "status": "finished",
+        "position": 5
+      },
+      {
+        "horse_number": "8",
+        "horse_name": "King Of Gosford",
+        "status": "finished",
+        "position": 6
+      },
+      {
+        "horse_number": "11",
+        "horse_name": "Call Sign Seven",
+        "status": "finished",
+        "position": 7
+      },
+      {
+        "horse_number": "7",
+        "horse_name": "Almendares",
+        "status": "finished",
+        "position": 8
+      },
+      {
+        "horse_number": "5",
+        "horse_name": "Artislas",
+        "status": "finished",
+        "position": 9
+      },
+      {
+        "horse_number": "3",
+        "horse_name": "Horco Molle",
+        "status": "finished",
+        "position": 10
+      },
+      {
+        "horse_number": "2",
+        "horse_name": "Lonesome Stew",
+        "status": "finished",
+        "position": 11
+      },
+      {
+        "horse_number": "12",
+        "horse_name": "Timayyyy",
+        "status": "scratched",
+        "position": null
+      }
+    ],
+    "verified_actual_jockeys": {
+      "1": "John Velazquez",
+      "6": "Kazushi Kimura",
+      "10": "Mike Smith",
+      "9": "Emisael Jaramillo",
+      "4": "Victor Espinoza",
+      "8": "Umberto Rispoli",
+      "11": "Ricardo Gonzalez",
+      "7": "Joel Rosario",
+      "5": "Juan Hernandez",
+      "3": "Armando Ayuso",
+      "2": "Abel Lezcano"
+    },
+    "jockey_truth_basis": "Del Mar official results J. Velazquez/K. Kimura/M. Smith plus DRF chart VelazquezJR/KimuraK/SmithME; full given names corroborated by same-race SL"
+  }
+]

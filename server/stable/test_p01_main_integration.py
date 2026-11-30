@@ -21,7 +21,10 @@ class P01MainMigrationTests(TransactionTestCase):
         self.assertTrue(connection.settings_dict['NAME'].startswith('test_'))
         executor=MigrationExecutor(connection)
         leaves=executor.loader.graph.leaf_nodes('stable')
-        self.assertEqual(leaves,[('stable','0088_p01_sealed_evidence')])
+        # 后续 migration 可以追加；P01 必须仍在唯一当前叶子的祖先链上。
+        self.assertEqual(len(leaves), 1)
+        self.assertIn(('stable', '0088_p01_sealed_evidence'),
+                      executor.loader.graph.forwards_plan(leaves[0]))
         article=NewsArticle.objects.create(title_ja='原有新闻',body_ja_raw='正文保持',source_article_id='pre-p01',source_url='https://fixture.invalid/prior',published_at=timezone.now())
         try:
             if missing_budget:
