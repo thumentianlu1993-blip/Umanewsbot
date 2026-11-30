@@ -2,11 +2,13 @@
 """固定 Git 快照，在无外网容器中收集/执行；不提供宿主回退。"""
 import argparse
 import base64
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -21,6 +23,37 @@ from tools.test_impact.source_binding import validate_source_plan, verify_source
 
 def docker(*args, **kw):
     return subprocess.run(['docker',*args],check=True,**kw)
+
+
+SYSTEM_CA_PATHS = (Path('/etc/ssl/certs/ca-certificates.crt'), Path('/etc/ssl/cert.pem'))
+
+
+def system_ca_bundle():
+    """使用执行机既有系统 CA，不从网络引入信任根，也不读取环境覆盖。"""
+    for path in SYSTEM_CA_PATHS:
+        if not path.is_file():
+            continue
+        raw = path.read_bytes()
+        if b'PRIVATE KEY' in raw:
+            raise ValueError('system CA bundle must contain public certificates only')
+        try:
+            ssl.create_default_context(cafile=str(path))
+        except (ssl.SSLError, OSError) as exc:
+            raise ValueError('invalid system CA bundle') from exc
+        return path
+    raise ValueError('system CA bundle is required for verified HTTPS image construction')
+
+
+def build_test_image(context, image, output):
+    ca = system_ca_bundle()
+    (output / 'image-ca.json').write_text(json.dumps({
+        'source': 'host-system-ca', 'sha256': hashlib.sha256(ca.read_bytes()).hexdigest(),
+        'tls_peer_verification': True, 'tls_host_verification': True,
+        'apt_archive_signatures': True, 'persisted_in_image': False,
+    }, sort_keys=True) + '\n')
+    with (output / 'image-build.log').open('w') as log:
+        docker('build', '--secret', f'id=ci_system_ca,src={ca}', '-t', image,
+               str(context), stdout=log, stderr=subprocess.STDOUT)
 
 
 def verify_local_docker():
@@ -85,8 +118,7 @@ def main():
             context=temp/'build'; context.mkdir()
             shutil.copy(source/'requirements.txt',context/'requirements.txt')
             shutil.copy(source/'deploy/test-impact/Dockerfile',context/'Dockerfile')
-            with (output/'image-build.log').open('w') as log:
-                docker('build','-t',args.image,str(context),stdout=log,stderr=subprocess.STDOUT)
+            build_test_image(context, args.image, output)
         image_id=subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',args.image],text=True).strip()
         if args.export_image:
             with args.export_image.open('wb') as image_file:

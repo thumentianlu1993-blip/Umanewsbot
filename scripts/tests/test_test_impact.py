@@ -215,4 +215,53 @@ class RealMappingTests(unittest.TestCase):
                 self.assertIn('stable.test_race_timeliness_contracts',selection['labels'])
                 self.assertIn('stable.test_content_contracts',selection['labels'])
 
+class TestImageTLSBootstrapTests(unittest.TestCase):
+    """仅影响 CI 构建传输；不允许无 CA、关校验或修改安装集合。"""
+    def test_missing_or_invalid_system_ca_refuses_build(self):
+        import tempfile
+        from unittest.mock import patch
+        from scripts import run_test_plan as runner
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'ca.pem'
+            with patch.object(runner, 'SYSTEM_CA_PATHS', (path,)):
+                with self.assertRaisesRegex(ValueError, 'system CA'):
+                    runner.system_ca_bundle()
+                path.write_text('not a certificate')
+                with self.assertRaises(ValueError):
+                    runner.system_ca_bundle()
+                path.write_text('-----BEGIN PRIVATE KEY-----')
+                with self.assertRaises(ValueError):
+                    runner.system_ca_bundle()
+
+    def test_build_uses_system_ca_as_ephemeral_secret_and_records_hash(self):
+        import hashlib, json, tempfile
+        from unittest.mock import patch
+        from scripts import run_test_plan as runner
+        ca = next(p for p in (Path('/etc/ssl/certs/ca-certificates.crt'), Path('/etc/ssl/cert.pem')) if p.is_file())
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            with patch.object(runner, 'SYSTEM_CA_PATHS', (ca,)), patch.object(runner, 'docker') as docker:
+                runner.build_test_image(output, 'synthetic-test-image', output)
+            args = docker.call_args.args
+            self.assertIn('--secret', args)
+            self.assertIn('id=ci_system_ca,src=' + str(ca), args)
+            self.assertNotIn('--network=host', args)
+            receipt = json.loads((output / 'image-ca.json').read_text())
+            self.assertEqual(receipt['sha256'], hashlib.sha256(ca.read_bytes()).hexdigest())
+            self.assertNotIn('BEGIN CERTIFICATE', json.dumps(receipt))
+
+    def test_dockerfile_preserves_packages_signature_and_tls_checks(self):
+        root = Path(__file__).resolve().parents[2]
+        dockerfile = (root / 'deploy/test-impact/Dockerfile').read_text()
+        self.assertIn('type=secret,id=ci_system_ca,required=true', dockerfile)
+        self.assertIn('Acquire::https::CAInfo=/run/secrets/ci_system_ca', dockerfile)
+        self.assertIn('Acquire::https::Verify-Peer=true', dockerfile)
+        self.assertIn('Acquire::https::Verify-Host=true', dockerfile)
+        self.assertNotIn('Verify-Peer=false', dockerfile)
+        self.assertNotIn('trusted=yes', dockerfile)
+        self.assertNotIn('--allow-unauthenticated', dockerfile)
+        self.assertIn('python3 python3.12 python3.12-venv postgresql-16 postgresql-client-16 curl ca-certificates git ruby docker.io docker-compose-v2', dockerfile)
+        self.assertIn('FROM ubuntu:24.04', dockerfile)
+
+
 if __name__ == "__main__": unittest.main()
