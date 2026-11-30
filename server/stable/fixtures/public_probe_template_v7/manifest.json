@@ -1,0 +1,92 @@
+{
+  "synthetic_only": true,
+  "source_commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+  "sha256": {
+    "envelope.json": "18fdb86d9053ce4c37bbdf8ba0ed79b13f9e7c52d4073dd25497ed446970bbc0",
+    "contract.json": "a0ee90df935b7ab620b23ff0994d3a06039062c9286867739a74e78a1c74bc1e",
+    "display-delta.json": "7192d8330d1cc35aec0abd597196920ebccc00a243bf4654abea0718efe33ef6",
+    "evidence-contract.json": "0d69a5fcece0a3cc5fd8071c45257ae08c3653a64402b2807bd426240a143c1e"
+  },
+  "adapter_implementation": {
+    "path": "server/stable/services/public_probe_template_adapter.py",
+    "commit": "79985f267d1e2a09614f089bd29700037dd5857d",
+    "git_blob": "bd1ec2867150d16ac62c639f08e2751f395fc89f",
+    "sha256": "59558a06edf34fb9d084d11c033d5addf1ce850b82ee370d99c2ed6339db74fd",
+    "bytes": 72209
+  },
+  "sources": [
+    {
+      "path": "server/stable/templates/stable/public/base.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "43b2fe288d16d37cdf124f2f866418bee8f7a736",
+      "sha256": "e2d54f4b3fe8a9c119152908e65dbc29bf89760239fde3734b69668e39b86266",
+      "bytes": 4889
+    },
+    {
+      "path": "server/stable/templates/stable/public/race_detail.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "66fb63701e8fbbe1deb0bda6dacfc5007bfed4b1",
+      "sha256": "e7175f229f946e9ed3a39efbfedee6072143227ddd3906f3e80fc2a5116ce3f8",
+      "bytes": 17948
+    },
+    {
+      "path": "server/stable/templates/stable/public/race_calendar.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "1fe0827a0cf34729e8c33bba1bc8a93bb90e5b89",
+      "sha256": "932bebae1f6658ef952e682eff082f407a88851d64e5c16027b3f4e22b7e84d5",
+      "bytes": 8563
+    },
+    {
+      "path": "server/stable/templates/stable/public/_article_card.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "8f590a589e8e2857d49f06b215d372c058cf402d",
+      "sha256": "f22be9bdcfff106ba5c1837e3586674f15e0563cc4bae96c5eba4bed3a0681b9",
+      "bytes": 1198
+    },
+    {
+      "path": "server/stable/templates/stable/public/_race_odds_source.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "2d1d4b8b513ad6d19ddd956d5a94009d9e3ba795",
+      "sha256": "8a0b98e2cfa3a0d494808f96121b5c6943c6b75430cff6985a8e07f8da23c850",
+      "bytes": 115
+    },
+    {
+      "path": "server/stable/static/stable/public.css",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "a82bef5b544572a4e8dcf11366ea398c76723d44",
+      "sha256": "47fa116cc0a83cc3c6c8639da2b9022c9a3e2ad26af070329ecc7685d9852fb7",
+      "bytes": 45151
+    }
+  ],
+  "injected_templates": [
+    {
+      "path": "server/stable/templates/stable/public/race_detail.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "66fb63701e8fbbe1deb0bda6dacfc5007bfed4b1",
+      "sha256": "e7175f229f946e9ed3a39efbfedee6072143227ddd3906f3e80fc2a5116ce3f8",
+      "bytes": 17948
+    },
+    {
+      "path": "server/stable/templates/stable/public/race_calendar.html",
+      "commit": "094750924e5c0cbd2004cc3d66c2f759de7d456a",
+      "git_blob": "1fe0827a0cf34729e8c33bba1bc8a93bb90e5b89",
+      "sha256": "932bebae1f6658ef952e682eff082f407a88851d64e5c16027b3f4e22b7e84d5",
+      "bytes": 8563
+    }
+  ],
+  "legacy_sha256": {
+    "public_probe_template_v1/assembly.json": "ca930849fe731873252513fc7e50fd1c4cfb5827773db8fe359c41e72f048a6a",
+    "public_probe_template_v1/golden.schema.json": "236cf4cca417e7563d5be4bcc42bc5cccb82697ddfd066dbbed0e0e1941008b9",
+    "public_probe_template_v1/descriptor.json": "1ea54db01f386399b4e88dd71c4e58986ef690b7f2634ddc327484a963a441f5",
+    "public_probe_template_v1/envelope.json": "ccb6e34ba82ddd0ebcbf1e91d9ef575bca5a2c0727386edb64eea706e1a05588",
+    "public_probe_template_v1/golden.json": "996bf69c2fb16c55edbc5f2db0cdff0ab338cfc48b57e8eeedfe7ed665f53cfa",
+    "public_probe_template_v1/contract.json": "5fc516d81b17a82c95151c10ed76872b3d4518b91b22ed505efedd6ba4f9304c",
+    "public_probe_template_v6/evidence-contract.json": "6987104d3bf22f4128bbd481c1a9ece1ef514072757d557dedde4e32bdea07f1",
+    "public_probe_template_v6/golden-derived.json": "c023c2e9d59cc705a2917320715dfe5f48391889cf5a29b36b1ee9a6e6d2e44c",
+    "public_probe_template_v6/golden.schema.json": "77603d01285a37ea19d4d3678827a9a03951df9ced5ad0a2ad751204ae1dffcd",
+    "public_probe_template_v6/derivation.json": "a47aa5c0a6a5b18e0f02720e53e1a541a80f773f8ad348c1959281e2d11fe580",
+    "public_probe_template_v6/descriptor.json": "4a1a13bf8b67204e75dd4a64c05bf6d9c090398d43312316990fe011693059be",
+    "public_probe_template_v6/envelope.json": "c22d8330544abd9150d4ec779c6d2af2f225709e80c414e2ed23416bd6e5522c",
+    "public_probe_template_v6/contract.json": "f3df74f61d26d157d5d7e643e24d5041eaa01527f045c8e0841302c8d3a3eed7"
+  }
+}
