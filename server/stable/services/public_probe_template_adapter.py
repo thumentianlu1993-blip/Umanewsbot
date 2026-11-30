@@ -495,14 +495,17 @@ class _Program:
         self.envelope = envelope; self.context = dict(context)
         self.context.update(self.context.pop('shared'))
         self.programs = {}; self.operations = 0; self.loop_depth = 0
+        expected_programs = {'stable/public/base.html', 'stable/public/race_detail.html', 'stable/public/race_calendar.html', 'stable/public/_article_card.html'}
+        if envelope['schema_version'] == 'o03.django-template-envelope.v3':
+            expected_programs.add('stable/public/_race_odds_source.html')
         for item in envelope['template_programs']:
             _need(type(item) is dict and set(item) == {'template', 'source', 'tokens'}, 'unknown_profile')
             name = item['template'].removeprefix('server/stable/templates/')
-            _need(name in {'stable/public/base.html', 'stable/public/race_detail.html', 'stable/public/race_calendar.html', 'stable/public/_article_card.html'} and name not in self.programs, 'unknown_profile')
+            _need(name in expected_programs and name not in self.programs, 'unknown_profile')
             raw = ''.join(token['source'] for token in item['tokens']).encode('utf-8')
             _need(_hash(raw) == item['source']['sha256'] and len(raw) == item['source']['bytes'], 'unknown_profile')
             self.programs[name] = _compile_program(item['tokens'])
-        _need(len(self.programs) == 4, 'unknown_profile')
+        _need(set(self.programs) == expected_programs, 'unknown_profile')
     def step(self):
         self.operations += 1; _need(self.operations <= 30000, 'nodes_limit')
     def atom(self, token, context):
@@ -564,6 +567,9 @@ class _Program:
                 index = parts.index('or'); return branch(parts[:index]) or branch(parts[index+1:])
             if 'and' in parts:
                 index = parts.index('and'); return branch(parts[:index]) and branch(parts[index+1:])
+            if parts[:1] == ['not']:
+                _need(self.envelope['schema_version'] == 'o03.django-template-envelope.v3' and len(parts) == 2, 'unknown_profile')
+                return not self.value(parts[1], context)
             _need(len(parts) in (1, 3), 'unknown_profile')
             left = self.value(parts[0], context)
             if len(parts) == 1: return bool(left)
@@ -623,8 +629,14 @@ class _Program:
                 elif tag == 'extends':
                     _need(words == ['extends', '\"stable/public/base.html\"'], 'unknown_profile')
                 elif tag == 'include':
-                    _need(words == ['include', '\"stable/public/_article_card.html\"', 'with', 'article=article'], 'unknown_profile')
-                    output.append(self.render_nodes(self.programs['stable/public/_article_card.html'], dict(context), blocks))
+                    if words == ['include', '\"stable/public/_article_card.html\"', 'with', 'article=article']:
+                        output.append(self.render_nodes(self.programs['stable/public/_article_card.html'], dict(context), blocks))
+                    else:
+                        _need(self.envelope['schema_version'] == 'o03.django-template-envelope.v3'
+                              and len(words) == 4 and words[:3] == ['include', '\"stable/public/_race_odds_source.html\"', 'with']
+                              and words[3] in {'row=runner', 'row=result'}, 'unknown_profile')
+                        child = dict(context); child['row'] = self.value(words[3].split('=', 1)[1], context)
+                        output.append(self.render_nodes(self.programs['stable/public/_race_odds_source.html'], child, blocks))
                 elif tag == 'url':
                     _need(len(words) == 2, 'unknown_profile'); key = self.atom(words[1], context)
                     _need(key in context['url_map'], 'unknown_profile'); output.append(escape(context['url_map'][key], quote=True))
@@ -736,6 +748,22 @@ def _envelope_tree(node, subject):
     return (node.tag, tuple(sorted(attrs.items(), key=lambda item: item[0])), tuple(children))
 
 
+def _table_width(private):
+    """版本由私有 profile/descriptor 明确绑定；不根据网页列数猜测。"""
+    profile = private['profile']; descriptor = private['candidate_descriptor']
+    versions = {
+        'o03.result-template-body.v1': ('o03.django-template-envelope.v2', 8),
+        'o03.result-template-body.v2': ('o03.django-template-envelope.v3', 9),
+    }
+    version = profile['body_contract_version']
+    _need(version in versions, 'unknown_profile')
+    envelope_version, width = versions[version]
+    _need(descriptor['body_contract_version'] == version
+          and profile['envelope_ref'] == descriptor['envelope_version'] == envelope_version,
+          'unknown_profile')
+    return width
+
+
 def _full_envelope(dom, envelope, context, private):
     profile = private['profile']; data = private['template_context']
     _need(profile['envelope_ref'] == context['envelope_ref'] == envelope['schema_version'], 'unknown_profile')
@@ -772,7 +800,7 @@ def _full_envelope(dom, envelope, context, private):
         permission_version='pp2:'+dummy,content_digest=dummy),hero_row_token='pr2:'+dummy,
         podium_row_tokens=['pr2:'+dummy]*profile['declared_podium_rows'],
         table_row_tokens=['pr2:'+dummy]*profile['declared_result_rows'],card_row_token='pe2:'+dummy)
-    _leaf_shape(dom)
+    _leaf_shape(dom, _table_width(private))
     rendered = program.render(context['page_type'])
     reference = _DOM(envelope['grammar']); reference.feed(rendered); reference.finish(); _first_error(reference.errors)
     _need(_envelope_tree(dom.root, subject) == _envelope_tree(reference.root, subject), 'unmodeled_visible_content')
@@ -836,7 +864,7 @@ def _bind(marker_values, context, private, documents, schema, now, envelope_byte
     from stable.services import public_probe_contracts as c013
     _need(c013._stamp(permission['valid_from']) <= c013._stamp(now) < c013._stamp(permission['valid_until']), 'permission_expired')
     _need(mapping['synthetic_only'] is True and mapping['origin_ref']==tuple_value['origin_ref'] and mapping['presentation_mode']==profile['presentation_mode']
-          and mapping['body_contract_version']==tuple_value['body_contract_version']=='o03.result-template-body.v1', 'mapping_binding')
+          and mapping['body_contract_version']==tuple_value['body_contract_version']==profile['body_contract_version'], 'mapping_binding')
     _need([row['participant_ref'] for row in mapping['ordered_rows']]==profile['ordered_participant_refs']==[row['participant_ref'] for row in participants], 'origin_permission_unbound')
     if context['page_type']=='detail':
         rows=private['template_context']['results']
@@ -845,6 +873,12 @@ def _bind(marker_values, context, private, documents, schema, now, envelope_byte
             _need(row['participant_ref']==raw['participant_ref'] and row['horse_number']==raw['source_horse_number'] and row['horse_name']==raw['source_horse_name'], 'origin_permission_unbound')
             for field, name in [('jockey_name','jockey_name'),('trainer_name','trainer_name'),('finish_time','finish_time'),('margin','margin'),('odds','odds_value'),('popularity','popularity')]:
                 _need(row[name]==(raw['source_fields'][field] or ''), 'origin_permission_unbound')
+            if _table_width(private) == 9:
+                # 只覆盖既有合成 DTO 的已知缺失负重，不增真实负磅证据权限。
+                _need(row['carried_weight'] == ''
+                      and row['public_display']['weight']['state'] == 'missing'
+                      and row['public_display']['weight']['text'] == '—'
+                      and approved['cells']['weight'] == ('—' if profile['presentation_mode']=='strict_display_v1' else '-'), 'mapping_binding')
             if profile['presentation_mode']=='strict_display_v1':
                 _need(all(row['public_display'][key]['text']==value for key,value in approved['cells'].items()), 'mapping_binding')
         winner=private['template_context']['winner']
@@ -893,7 +927,7 @@ def _fields(node, names, optional=()):
 
 def _extract_body(dom, marker_node, marker, tuple_value, origin, mapping, private, context, definitions):
     profile=private['profile']
-    body=dict(schema_version='o03.result-template-body.v1',subject=marker['subject'],surface_ref=marker['surface_ref'],
+    body=dict(schema_version=profile['body_contract_version'],subject=marker['subject'],surface_ref=marker['surface_ref'],
               capability=marker['capability'],presentation_mode=profile['presentation_mode'],roles=[])
     if context['page_type']=='calendar':
         card=_one(_nodes(dom.root,attr='data-o03-role',value='calendar.result.card'),'missing_role')
@@ -957,7 +991,10 @@ def _extract_body(dom, marker_node, marker, tuple_value, origin, mapping, privat
     thead,tbody=grid.elements();header=_one(thead.elements(),'column_contract')
     labels=['名次','马号','马名','骑师','练马师','时间','差距','赔率 / 热门排名' if profile['presentation_mode']=='strict_display_v1' else '赔率 / 人气']
     keys=['position','horse_number','horse_name','jockey_name','trainer_name','finish_time','margin','odds_popularity']
-    _need(header.tag=='tr' and [node.tag for node in header.elements()]==['th']*8 and [_norm(node.text()) for node in header.elements()]==labels,'column_contract')
+    width = _table_width(private)
+    if width == 9:
+        labels.insert(5, '负重'); keys.insert(5, 'weight')
+    _need(header.tag=='tr' and [node.tag for node in header.elements()]==['th']*width and [_norm(node.text()) for node in header.elements()]==labels,'column_contract')
     rows=tbody.elements();row_tokens=[node.attrs.get('data-o03-row') for node in rows]
     _need(len(rows)==profile['declared_result_rows'],'row_cardinality')
     _need(len(row_tokens)==len(set(row_tokens)),'duplicate_row')
@@ -969,11 +1006,18 @@ def _extract_body(dom, marker_node, marker, tuple_value, origin, mapping, privat
         position = positions[participant]
         medal = 'medal-' + str(position) if position in (1, 2, 3) else ''
         _need(node.attrs.get('class') == medal, 'role_structure')
-    result=[];names=keys[:-1]+['odds','popularity']
+    result=[];names=[key for key in keys[:-1] if key != 'weight']+['odds','popularity']
     for node in rows:
-        _need(node.tag=='tr' and [child.tag for child in node.elements()]==['td']*8,'column_contract')
+        _need(node.tag=='tr' and [child.tag for child in node.elements()]==['td']*width,'column_contract')
         values=_fields(node,names);cells=node.elements()
         for index,key in enumerate(keys[:-1]):
+            if key == 'weight':
+                _need(cells[index].attrs == {} and not cells[index].elements(), 'column_contract')
+                values['weight'] = _norm(cells[index].text())
+                participant = private['row_token_index'][node.attrs['data-o03-row']]['participant_ref']
+                approved = next(row for row in mapping['ordered_rows'] if row['participant_ref'] == participant)
+                _need(values['weight'] == approved['cells']['weight'], 'content_mismatch')
+                continue
             declared=_nodes(cells[index],attr='data-o03-field')
             _need(len(declared)==1 and declared[0].attrs['data-o03-field']==key,'column_contract')
             _need(_norm(cells[index].text())==values[key],'wrapper_mismatch')
@@ -998,7 +1042,7 @@ def _extract_body(dom, marker_node, marker, tuple_value, origin, mapping, privat
     return body
 
 
-def _leaf_shape(dom):
+def _leaf_shape(dom, width=8):
     """叶片 scalar/count 可延后；其余可见节点/属性没有通配洞。"""
     def attrs(node, allowed):
         _need(set(node.attrs) <= set(allowed), 'role_structure')
@@ -1044,10 +1088,10 @@ def _leaf_shape(dom):
             for index,cell in enumerate(row.elements()):
                 _need(cell.tag=='td','role_structure')
                 attrs(cell,('class','data-o03-field'))
-                _need(cell.attrs.get('class','')==('num' if index in (1,5) else ''),'role_structure')
+                _need(cell.attrs.get('class','')==('num' if index in (1, 6 if width == 9 else 5) else ''),'role_structure')
                 if index==2:
                     strong=_one(cell.elements(),'role_structure');_need(strong.tag=='strong','role_structure');attrs(strong,('data-o03-field',));_need(not strong.elements(),'role_structure')
-                elif index==7:
+                elif index==width-1:
                     for child in cell.elements():_need(child.tag=='span' and not child.elements(),'role_structure');attrs(child,('data-o03-field',))
                 else:_need(not cell.elements(),'role_structure')
     for card in _nodes(dom.root,attr='data-o03-role',value='calendar.result.card'):
