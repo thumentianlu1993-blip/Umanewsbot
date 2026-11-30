@@ -1,6 +1,7 @@
 """美国平地全场赛果；DRF 物理冲线与裁定名次分离，补源必须整场一致。"""
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import hashlib
 import json
 import re
 import unicodedata
@@ -26,6 +27,15 @@ NAME_ALIASES = {'primtimemmy': 'primetimeemmy', 'comanchebrve': 'comanchebrave',
     'opulentrestrint': 'opulentrestraint', 'victoriousdrem': 'victoriousdream',
     'dimondnecklce': 'diamondnecklace', 'zabeelchmpion': 'zabeelchampion',
     'scorpionsrevng': 'scorpionsrevenge', 'twopsteight': 'twopasteight'}
+
+
+# 同场原件中，赢家表格缩写与奖金栏的完整马名/节目号相互印证。
+# 只在恢复开关开启且 PDF 字节完全相同时使用；不加入全局 horse_key 别名。
+_EVIDENCED_CHART_NAMES = {
+    ('CD', '2026-11-29', 11, '6f05677b6a2f7baca7dda3f48c144afaaa438267c533de595154dcff1844a760'): {
+        'Tkethemoneyhoney': ('Takethemoneyhoney', 4, 1),
+    },
+}
 
 
 def key(value):
@@ -62,14 +72,19 @@ def correction_marker(text):
 
 def parse_chart(raw, identity):
     """接收目录或独立终报确定的身份；返回物理顺序，不以 PP 当马号。"""
+    document_sha = hashlib.sha256(raw).hexdigest()
+    name_repairs = _EVIDENCED_CHART_NAMES.get(
+        (identity['track'], identity['date'], identity['race_number'], document_sha), {}
+    ) if identity.get('_repair_evidenced_names') is True else {}
     try:
         with pdfplumber.open(BytesIO(raw)) as pdf:
             if not 1 <= len(pdf.pages) <= 2:
                 raise ValueError('us_chart_page_count')
-            result = _chart_page(pdf.pages[-1], identity)
+            result = _chart_page(pdf.pages[-1], identity, name_repairs=name_repairs, document_sha=document_sha)
             def signature(rows):
                 return [(horse_key(r['chart_name']), r['finish_position'], r['weight_lbs'], r['post_position'], r['odds_net'], r['margin_raw']) for r in rows]
-            if any(signature(_chart_page(p, identity, table_only=True)) != signature(result['runners']) for p in pdf.pages[:-1]):
+            if any(signature(_chart_page(p, identity, table_only=True, name_repairs=name_repairs,
+                                         document_sha=document_sha)) != signature(result['runners']) for p in pdf.pages[:-1]):
                 raise ValueError('us_chart_repeated_page_mismatch')
     except ValueError:
         raise
@@ -78,7 +93,7 @@ def parse_chart(raw, identity):
     return result
 
 
-def _chart_page(page, identity, table_only=False):
+def _chart_page(page, identity, table_only=False, *, name_repairs=None, document_sha=''):
     lines = page.extract_text_lines(x_tolerance=1.5)
     text = '\n'.join(l['text'] for l in lines)
     compact = re.sub(r'\s+', '', text)
@@ -127,6 +142,15 @@ def _chart_page(page, identity, table_only=False):
             demotion_marker=name.startswith('ë'), demoted=False, dead_heat=name.startswith('í'), status='did_not_finish' if finish is None else 'finished',
             age=int(age), weight_lbs=int(weight), post_position=int(post), jockey_raw=match[3].strip(),
             odds_net=odds, margin_raw=match[2], margin_to_next=margin(match[2])))
+        original = rows[-1]['chart_name']
+        if original in (name_repairs or {}):
+            full, number, placing = name_repairs[original]
+            if finish != placing or (not table_only and str(number)+'-'+full.upper() not in compact.upper()):
+                raise ValueError('us_chart_name_evidence_missing')
+            rows[-1].update(chart_name=full, horse_name_evidence=dict(
+                raw=original, full=full, program_number=number, placing=placing,
+                source_event=f"{identity['track']}:{identity['date']}:{identity['race_number']}",
+                sha256=document_sha, basis='exact_chart_winner_name'))
     if not rows or len({horse_key(r['chart_name']) for r in rows}) != len(rows):
         raise ValueError('us_chart_roster')
     for row in rows:
@@ -368,6 +392,9 @@ def merge_result(chart, supplement, *, expected_count, prefer_chart_jockey=False
     rows = []
     for row in chart['runners']:
         other = supplement_rows[horse_key(row['chart_name'])]
+        evidence = row.get('horse_name_evidence')
+        if evidence and (other['program_number'], other['placing']) != (evidence['program_number'], evidence['placing']):
+            raise ValueError('us_chart_name_identity_conflict')
         other = dict(other)
         if row['status'] == 'did_not_finish' and other['placing'] == expected_count:
             other['supplement_reported_placing'] = other['placing']

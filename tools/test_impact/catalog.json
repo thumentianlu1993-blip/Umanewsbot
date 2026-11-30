@@ -1107,6 +1107,9 @@
     ],
     "module:stable.test_result_coverage_evidence": [
       "stable.test_result_coverage_evidence"
+    ],
+    "module:stable.test_result_release_replay": [
+      "stable.test_result_release_replay"
     ]
   },
   "dependencies": {
@@ -3452,6 +3455,12 @@
       "domains": [
         "module:stable.test_result_coverage_evidence"
       ]
+    },
+    "server/stable/test_result_release_replay.py": {
+      "label": "stable.test_result_release_replay",
+      "domains": [
+        "module:stable.test_result_release_replay"
+      ]
     }
   },
   "profiles": {
@@ -3828,7 +3837,8 @@
     "stable.test_race_collection_failures": "django",
     "stable.test_result_identity_replay": "django",
     "stable.test_result_coverage_replay": "django",
-    "stable.test_result_coverage_evidence": "django"
+    "stable.test_result_coverage_evidence": "django",
+    "stable.test_result_release_replay": "django"
   },
   "allowed_skips": {
     "stable.test_historical_race_detail_direct_urls.HistoricalRaceDetailDirectUrlTests.test_sporting_life_real_cache_preserves_structured_non_finish_statuses": {

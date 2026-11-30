@@ -43,6 +43,7 @@ def result_participants(result):
             field_provenance=dict(field_units=dict(UNITS),win_odds=r.get('odds_net'),
                 margin_relation='previous_physical',physical_finish_position=r['finish_position'],
                 demoted=r.get('demoted',False),odds_availability=r.get('odds_availability','reported'),
+                **({'horse_name_evidence':dict(r['horse_name_evidence'])} if 'horse_name_evidence' in r else {}),
                 **({'jockey_evidence':dict(r['jockey_evidence'])} if 'jockey_evidence' in r else {}))))
     for r in result['scratches']:
         number = str(r['program_number']) if r.get('program_number') is not None else ''

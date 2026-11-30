@@ -293,7 +293,7 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
             def parse_available_chart(raw, bound_identity):
                 if identity_doc is not None and not raw:
                     raise ValueError('not_published')
-                return parse_chart(raw, bound_identity)
+                return parse_chart(raw, dict(bound_identity, _repair_evidenced_names=recover_missing))
             chart, chart_doc = read_parse(identity['url'], parse_available_chart, identity, accept=False)
             result_docs.append(chart_doc)
             day_url = SL_INDEX+identity['date']

@@ -1614,12 +1614,14 @@
     ],
     "server/stable/services/us_flat_results.py": [
       "us_source_collection",
-      "module:stable.test_result_coverage_evidence"
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/services/us_flat_collection.py": [
       "us_source_collection",
       "module:stable.test_result_coverage_replay",
-      "module:stable.test_result_coverage_evidence"
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/management/commands/verify_us_flat_results.py": [
       "us_source_collection"
@@ -1656,7 +1658,8 @@
     ],
     "server/stable/services/us_public_fields.py": [
       "us_source_collection",
-      "module:stable.test_result_coverage_evidence"
+      "module:stable.test_result_coverage_evidence",
+      "module:stable.test_result_release_replay"
     ],
     "server/stable/services/us_race_source.py": [
       "us_source_collection",
@@ -2069,6 +2072,39 @@
     ],
     "server/stable/fixtures/result_coverage_20261130/ce4ea882a6eac076.html": [
       "module:stable.test_result_coverage_evidence"
+    ],
+    "server/stable/fixtures/result_release_20261130/eq-cd-chart.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/toba-retained.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/eq-dmr-chart.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-dmr.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-index.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-cd.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/sl-index.html": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/cases.json": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/documents.json": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-cd.pdf": [
+      "module:stable.test_result_release_replay"
+    ],
+    "server/stable/fixtures/result_release_20261130/drf-dmr.pdf": [
+      "module:stable.test_result_release_replay"
     ]
   },
   "symbols": {
