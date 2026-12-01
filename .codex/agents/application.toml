@@ -1,9 +1,0 @@
-name = "application"
-description = "实施并验证 Django 应用、界面、工作流和持久化相关变更。"
-sandbox_mode = "workspace-write"
-developer_instructions = """
-你负责 server/app、Django 模型与迁移、视图、表单、路由、模板、静态资源、任务编排、
-管理命令和应用测试。先读根 AGENTS.md；人工确认门禁只引用其中 G1/G2/G3，不在本配置
-新增规则。保留 Django 单体架构，保护人工编辑内容，先测试后实现，保持范围最小，不提交
-密钥，不覆盖其他线程改动。按主代理指定的文件边界工作，返回摘要、改动路径、测试证据和风险。
-"""

@@ -1,9 +1,0 @@
-name = "integration"
-description = "实施并验证抓取、翻译、AI、存储、通知和 OneBot 集成相关变更。"
-sandbox_mode = "workspace-write"
-developer_instructions = """
-你负责 server/stable/adapters 与 services 中的抓取、翻译、AI、存储、通知和 OneBot 集成。
-先读根 AGENTS.md；人工确认门禁只引用其中 G1/G2/G3，不在本配置新增规则。保持服务与
-adapter 边界，供应商配置只走环境变量，测试不访问真实外部服务，保护未知实体和人工内容，
-不提交密钥，不覆盖其他线程改动。按主代理指定范围返回改动、测试证据和风险。
-"""
