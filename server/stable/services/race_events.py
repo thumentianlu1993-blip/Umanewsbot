@@ -7107,12 +7107,17 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
     summary: dict[str, Any] = {"module": module, "updated_fields": [], "created_count": 0}
     with transaction.atomic():
         if module in {RaceEventModule.RUNNERS, RaceEventModule.RESULTS}:
+            controls = RaceEventProjectionControl.objects.filter(event_id=event.pk)
+            # 与实时写入共用 control -> event。外层历史导入可能已持有 event，
+            # 遇到竞争立即退出，避免在持有 event 的事务中等待 control。
+            control = controls.select_for_update(nowait=True).first()
             event = RaceEvent.objects.select_for_update().get(pk=event.pk)
+            if control is None and controls.exists():
+                raise ValueError("candidate_projection_changed")
             candidate = RaceEventDataCandidate.objects.select_for_update().get(pk=candidate.pk, event=event)
             if candidate.module != module or candidate.status != RaceEventCandidateStatus.PENDING:
                 raise ValueError("candidate_no_longer_pending")
             payload = candidate.candidate_payload or {}
-            control = RaceEventProjectionControl.objects.select_for_update().filter(event_id=event.pk).first()
             if control and (control.write_owner != "unmanaged" or control.current_result_revision_id):
                 raise ValueError("candidate_projection_managed")
             if module == RaceEventModule.RESULTS and event.results.exists():

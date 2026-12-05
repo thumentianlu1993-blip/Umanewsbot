@@ -29,8 +29,6 @@ def historical_result_positions(items, source_name):
         refs = item.get("source_refs") or {}
         if not isinstance(refs, dict):
             raise ValueError("invalid_candidate_source_refs")
-        if source_name == "equibase_pdf_chart" and item.get("reported_finish_position") in (None, ""):
-            raise ValueError("equibase_chart_requires_verified_fin_column")
         raw_official = item.get("official_finish_position", refs.get("official_finish_position"))
         raw_reported = item.get("reported_finish_position", refs.get("reported_finish_position"))
         has_rank_fields = any(key in obj for obj in (item, refs)
@@ -41,6 +39,8 @@ def historical_result_positions(items, source_name):
         if status in NONFINISH:
             reported = official = None
         else:
+            if source_name == "equibase_pdf_chart" and item.get("reported_finish_position") in (None, ""):
+                raise ValueError("equibase_chart_requires_verified_fin_column")
             official = _rank(raw_official)
             reported = _rank(raw_reported) or official
             if source_name and authority != "official":
@@ -53,7 +53,9 @@ def historical_result_positions(items, source_name):
         normalized.append({**item, "source_refs": clean_refs, "reported_finish_position": reported, "official_finish_position": official,
                            "running_status": status})
     ranks = Counter(r["reported_finish_position"] for r in normalized if r["reported_finish_position"])
-    if any(count > 1 for count in ranks.values()) and all(row["reported_finish_position"] is not None for row in normalized):
+    all_positions_known = all(row["reported_finish_position"] is not None or row["running_status"] in NONFINISH
+                              for row in normalized)
+    if any(count > 1 for count in ranks.values()) and all_positions_known:
         next_rank = 1
         for rank, count in sorted(ranks.items()):
             if rank != next_rank:

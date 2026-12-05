@@ -59,3 +59,12 @@ class HistoricalCandidatePositionsTests(TestCase):
                                               "jra_official_result_page")
         self.assertIsNone(parsed["official_finish_position"])
         self.assertEqual(_position(parsed).state, "missing")
+
+
+    def test_complete_tied_ranks_include_non_finishers(self):
+        from stable.services.historical_candidate_positions import historical_result_positions
+        rows = [{"reported_finish_position": rank} for rank in (1, 1, 4, 4)]
+        fallen = {"running_status": "fell", "reported_finish_position": None}
+        with self.assertRaisesMessage(ValueError, "invalid_position_after_dead_heat"):
+            historical_result_positions(rows + [fallen], "equibase_pdf_chart")
+        self.assertIsNone(historical_result_positions([fallen], "equibase_pdf_chart")[0]["reported_finish_position"])
