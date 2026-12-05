@@ -27,11 +27,15 @@ def historical_result_positions(items, source_name):
     normalized = []
     for item in items:
         refs = item.get("source_refs") or {}
+        if not isinstance(refs, dict):
+            raise ValueError("invalid_candidate_source_refs")
+        if source_name == "equibase_pdf_chart" and "reported_finish_position" not in item:
+            raise ValueError("equibase_chart_requires_verified_fin_column")
         raw_official = item.get("official_finish_position", refs.get("official_finish_position"))
         raw_reported = item.get("reported_finish_position", refs.get("reported_finish_position"))
         has_rank_fields = any(key in obj for obj in (item, refs)
                               for key in ("reported_finish_position", "official_finish_position"))
-        if not provider and not has_rank_fields:
+        if not source_name and not has_rank_fields:
             raw_official = item.get("finish_position")
         status = item.get("running_status") or ""
         if status in NONFINISH:
@@ -39,13 +43,19 @@ def historical_result_positions(items, source_name):
         else:
             official = _rank(raw_official)
             reported = _rank(raw_reported) or official
-            if provider and authority != "official":
+            if source_name and authority != "official":
                 official = None
-            if provider and any(p and p > len(items) for p in (official, reported)):
+            if source_name and any(p and p > len(items) for p in (official, reported)):
                 raise ValueError("candidate_position_exceeds_field")
-        normalized.append({**item, "reported_finish_position": reported, "official_finish_position": official,
+        clean_refs = dict(refs)
+        if "official_finish_position" in clean_refs:
+            clean_refs["official_finish_position"] = official
+        normalized.append({**item, "source_refs": clean_refs, "reported_finish_position": reported, "official_finish_position": official,
                            "running_status": status})
     ranks = Counter(r["reported_finish_position"] for r in normalized if r["reported_finish_position"])
+    for rank, count in ranks.items():
+        if count > 1 and any(rank < other < rank + count for other in ranks):
+            raise ValueError("invalid_position_after_dead_heat")
     for row in normalized:
         if ranks[row["reported_finish_position"]] > 1:
             row["running_status"] = RaceRunnerStatus.DEAD_HEAT

@@ -1903,7 +1903,16 @@ def _participant_observation(
     runner_status = str(runner.running_status if runner else "")
     result_status = str(result.running_status if result else "")
     nonstarter_statuses = {RaceRunnerStatus.SCRATCHED, RaceRunnerStatus.WITHDRAWN, RaceRunnerStatus.NON_RUNNER}
-    if result_status in nonstarter_statuses or runner_status in nonstarter_statuses:
+    confirmed_start = result is not None and result.is_confirmed and (
+        result.official_finish_position or result.reported_finish_position or result_status in {
+            RaceRunnerStatus.FINISHED, RaceRunnerStatus.DEAD_HEAT, RaceRunnerStatus.DID_NOT_FINISH,
+            RaceRunnerStatus.PULLED_UP, RaceRunnerStatus.UNSEATED_RIDER, RaceRunnerStatus.FELL,
+            RaceRunnerStatus.REFUSED, RaceRunnerStatus.DISQUALIFIED,
+        }
+    )
+    if result_status not in nonstarter_statuses and confirmed_start:
+        participation_status = "actual_start"
+    elif result_status in nonstarter_statuses or runner_status in nonstarter_statuses:
         participation_status = "nonstarter"
     elif (
         result_status == RaceRunnerStatus.UNKNOWN

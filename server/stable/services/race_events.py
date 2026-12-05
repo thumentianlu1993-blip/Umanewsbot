@@ -6895,7 +6895,7 @@ def _replace_results(event: RaceEvent, items: Iterable[dict], *, source_name: st
                 carried_weight=str(item.get("carried_weight") or ""),
                 running_status=position["running_status"],
                 is_confirmed=bool(item.get("is_confirmed", True)),
-                source_refs=item.get("source_refs") or {},
+                source_refs=position["source_refs"],
                 raw_payload=raw_payload,
             )
         )
@@ -7106,6 +7106,19 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
     module = candidate.module
     summary: dict[str, Any] = {"module": module, "updated_fields": [], "created_count": 0}
     with transaction.atomic():
+        if module in {RaceEventModule.RUNNERS, RaceEventModule.RESULTS}:
+            event = RaceEvent.objects.select_for_update().get(pk=event.pk)
+            candidate = RaceEventDataCandidate.objects.select_for_update().get(pk=candidate.pk, event=event)
+            if candidate.module != module or candidate.status != RaceEventCandidateStatus.PENDING:
+                raise ValueError("candidate_no_longer_pending")
+            payload = candidate.candidate_payload or {}
+            control = getattr(event, "projection_control", None)
+            if control and (control.write_owner != "unmanaged" or control.current_result_revision_id):
+                raise ValueError("candidate_projection_managed")
+            if module == RaceEventModule.RESULTS and event.results.exists():
+                raise ValueError("existing_results_require_reconciliation")
+            if module == RaceEventModule.RUNNERS and event.runners.filter(horse_p0_sources__isnull=False).exists():
+                raise ValueError("linked_runners_require_reconciliation")
         if module == RaceEventModule.BASIC:
             updated_fields = _set_unlocked_event_fields(event, payload)
             if updated_fields:
