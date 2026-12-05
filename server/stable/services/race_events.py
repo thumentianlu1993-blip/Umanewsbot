@@ -6867,20 +6867,22 @@ def _replace_runners(event: RaceEvent, items: Iterable[dict]) -> int:
     return len(persisted)
 
 
-def _replace_results(event: RaceEvent, items: Iterable[dict]) -> int:
+def _replace_results(event: RaceEvent, items: Iterable[dict], *, source_name: str = "") -> int:
+    from stable.services.historical_candidate_positions import historical_result_positions
+
     if _locked(event, RaceEventModule.RESULTS):
         return 0
-    event.results.all().delete()
+    items = [item for item in items if item.get("finish_position") and item.get("horse_name")]
+    positions = historical_result_positions(items, source_name)
     created = []
-    for item in items:
-        if not item.get("finish_position") or not item.get("horse_name"):
-            continue
+    for item, position in zip(items, positions):
         raw_payload = sanitize_structured_row_evidence(item)
         created.append(
             RaceEventResult(
                 event=event,
                 finish_position=int(item["finish_position"]),
-                official_finish_position=int(item.get("official_finish_position") or item["finish_position"]),
+                official_finish_position=position["official_finish_position"],
+                reported_finish_position=position["reported_finish_position"],
                 horse_number=str(item.get("horse_number") or ""),
                 horse_name=_clean_race_horse_name(item.get("horse_name")),
                 jockey_name=str(item.get("jockey_name") or ""),
@@ -6891,13 +6893,15 @@ def _replace_results(event: RaceEvent, items: Iterable[dict]) -> int:
                 popularity=str(item.get("popularity") or ""),
                 barrier=str(item.get("barrier") or ""),
                 carried_weight=str(item.get("carried_weight") or ""),
-                running_status=str(item.get("running_status") or ""),
+                running_status=position["running_status"],
                 is_confirmed=bool(item.get("is_confirmed", True)),
                 source_refs=item.get("source_refs") or {},
                 raw_payload=raw_payload,
             )
         )
-    RaceEventResult.objects.bulk_create(created)
+    with transaction.atomic():
+        event.results.all().delete()
+        RaceEventResult.objects.bulk_create(created)
     return len(created)
 
 
@@ -7111,7 +7115,7 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
         elif module == RaceEventModule.RUNNERS:
             summary["created_count"] = _replace_runners(event, _candidate_items(payload))
         elif module == RaceEventModule.RESULTS:
-            summary["created_count"] = _replace_results(event, _candidate_items(payload))
+            summary["created_count"] = _replace_results(event, _candidate_items(payload), source_name=candidate.source_name)
         elif module == RaceEventModule.HISTORY_WINNERS:
             summary["created_count"] = _replace_history_winners(event, _candidate_items(payload))
         elif module == RaceEventModule.NEWS_LINKS:

@@ -1902,7 +1902,7 @@ def _participant_observation(
     result = participant["result"]
     runner_status = str(runner.running_status if runner else "")
     result_status = str(result.running_status if result else "")
-    nonstarter_statuses = {RaceRunnerStatus.SCRATCHED, RaceRunnerStatus.WITHDRAWN}
+    nonstarter_statuses = {RaceRunnerStatus.SCRATCHED, RaceRunnerStatus.WITHDRAWN, RaceRunnerStatus.NON_RUNNER}
     if result_status in nonstarter_statuses or runner_status in nonstarter_statuses:
         participation_status = "nonstarter"
     elif (

@@ -416,6 +416,7 @@ def plan_reviewed_event_write(
     rows = [
         {
             **deepcopy(row),
+            "reported_finish_position": row["finish_position"],
             "official_finish_position": row.get("finish_position") if official else None,
         }
         for row in result_rows
@@ -517,6 +518,8 @@ def compute_event_baseline(
             "results": [
                 {
                     "finish_position": row.finish_position,
+                    **({"reported_finish_position": row.reported_finish_position}
+                       if row.reported_finish_position is not None else {}),
                     "official_finish_position": row.official_finish_position,
                     "horse_number": row.horse_number,
                     "horse_name": row.horse_name,
@@ -679,6 +682,9 @@ def apply_reviewed_event_payloads(
                     if (
                         current_digest != payload["reviewed_row_digest"]
                         or not authority_matches
+                        or any(row.reported_finish_position != row.finish_position
+                               and not (existing.authority == "official" and row.reported_finish_position is None)
+                               for row in locked_results)
                         or event.status != models.RaceEventStatus.FINISHED
                         or event.result_confirmed_at is None
                     ):
@@ -699,6 +705,7 @@ def apply_reviewed_event_payloads(
                     models.RaceEventResult.objects.create(
                         event=event,
                         finish_position=int(row["finish_position"]),
+                        reported_finish_position=row["reported_finish_position"],
                         official_finish_position=row["official_finish_position"],
                         horse_number=str(row.get("horse_number") or ""),
                         horse_name=str(row.get("horse_name") or ""),

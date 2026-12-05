@@ -472,12 +472,17 @@ def prepare_context(context, *, force=False):
             candidate_previews.append((candidate, preview))
         elif value(candidate, 'module') in {'runners', 'results', 'history_winners'}:
             items = payload if isinstance(payload, list) else payload.get('items', []) if isinstance(payload, dict) else []
+            if value(candidate, 'module') == 'results':
+                from stable.services.historical_candidate_positions import historical_result_positions
+
+                items = [r for r in items if isinstance(r, dict) and r.get('horse_name') and r.get('finish_position')]
+                try:
+                    items = historical_result_positions(items, value(candidate, 'source_name'))
+                except ValueError:
+                    items = []
             for item in items[:20]:
                 if isinstance(item, dict):
                     preview = dict(item)
-                    if value(candidate, 'module') == 'results':
-                        # 仅后台候选合同：apply将finish_position投影为官方名次。
-                        preview['reported_finish_position'] = item.get('official_finish_position') or item.get('finish_position')
                     rows.append((event, preview))
                     if value(candidate, 'module') == 'history_winners':
                         history_rows.add(id(preview))

@@ -560,6 +560,7 @@ class ScheduledRaceResultReviewDatabaseContractTests(TestCase):
         first_result = models.RaceEventResult.objects.get(event=first)
         self.assertEqual(first.status, models.RaceEventStatus.FINISHED)
         self.assertTrue(first_result.is_confirmed)
+        self.assertEqual(first_result.reported_finish_position, 1)
         self.assertIsNone(first_result.official_finish_position)
         self.assertEqual(
             first_result.source_refs["approval_authority"],
