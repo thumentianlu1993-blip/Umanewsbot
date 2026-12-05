@@ -7112,7 +7112,7 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
             if candidate.module != module or candidate.status != RaceEventCandidateStatus.PENDING:
                 raise ValueError("candidate_no_longer_pending")
             payload = candidate.candidate_payload or {}
-            control = getattr(event, "projection_control", None)
+            control = RaceEventProjectionControl.objects.select_for_update().filter(event_id=event.pk).first()
             if control and (control.write_owner != "unmanaged" or control.current_result_revision_id):
                 raise ValueError("candidate_projection_managed")
             if module == RaceEventModule.RESULTS and event.results.exists():

@@ -1907,7 +1907,7 @@ def _participant_observation(
         result.official_finish_position or result.reported_finish_position or result_status in {
             RaceRunnerStatus.FINISHED, RaceRunnerStatus.DEAD_HEAT, RaceRunnerStatus.DID_NOT_FINISH,
             RaceRunnerStatus.PULLED_UP, RaceRunnerStatus.UNSEATED_RIDER, RaceRunnerStatus.FELL,
-            RaceRunnerStatus.REFUSED, RaceRunnerStatus.DISQUALIFIED,
+            RaceRunnerStatus.REFUSED, RaceRunnerStatus.DISQUALIFIED, "brought_down",
         }
     )
     if result_status not in nonstarter_statuses and confirmed_start:

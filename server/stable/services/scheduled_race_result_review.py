@@ -336,6 +336,7 @@ def build_review_payload(*, candidate_events: list[dict[str, Any]]) -> dict[str,
     events = []
     for candidate in sorted(candidate_events, key=lambda row: int(row["event_id"])):
         event = deepcopy(candidate)
+        event["reported_position_contract"] = 1
         event["authority"] = event.pop(
             "approval_authority", event.get("authority", "")
         )
@@ -634,7 +635,9 @@ def reviewed_positions_match(rows, payload):
     return all(
         row.official_finish_position == (row.finish_position if official else None)
         and (row.reported_finish_position == row.finish_position
-             or (official and row.reported_finish_position is None))
+             or (official and row.reported_finish_position is None
+                 and not payload.get("reported_position_contract")
+                 and not (row.source_refs or {}).get("review_position_contract")))
         for row in rows
     )
 
@@ -710,6 +713,13 @@ def apply_reviewed_event_payloads(
                     result_rows=payload["results"],
                 )
                 if payload.get("operation") == "repair_status_only":
+                    stored_digest = compute_reviewed_row_digest([
+                        {"finish_position": r.finish_position, "horse_number": r.horse_number,
+                         "horse_name": r.horse_name, "running_status": r.running_status}
+                        for r in locked_results
+                    ])
+                    if stored_digest != payload["reviewed_row_digest"] or stored_digest != compute_reviewed_row_digest(payload["results"]):
+                        raise ReviewBundleDrift("existing_projection_rows_drift")
                     if (_result_state(event)[0] != "status_repair_required"
                             or not reviewed_positions_match(locked_results, payload)):
                         raise ReviewBundleDrift("existing_projection_drift")
@@ -732,6 +742,7 @@ def apply_reviewed_event_payloads(
                                 "source_authority": plan["source_authority"],
                                 "approval_authority": payload["authority"],
                                 "public_label": plan["public_label"],
+                                "review_position_contract": 1,
                             },
                         )
                 if fault_hook:

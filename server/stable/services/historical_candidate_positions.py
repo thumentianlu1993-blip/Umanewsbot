@@ -23,13 +23,13 @@ def _rank(value):
 def historical_result_positions(items, source_name):
     """返回同顺序的新字典，保留逐行来源。已识别的历史适配器使用独立的排序键。"""
     provider = SOURCE_NAME_TO_PROVIDER.get(source_name)
-    authority = PROVIDER_AUTHORITIES.get(provider)
+    authority = "official" if source_name == "racing_australia_results" else PROVIDER_AUTHORITIES.get(provider)
     normalized = []
     for item in items:
         refs = item.get("source_refs") or {}
         if not isinstance(refs, dict):
             raise ValueError("invalid_candidate_source_refs")
-        if source_name == "equibase_pdf_chart" and "reported_finish_position" not in item:
+        if source_name == "equibase_pdf_chart" and item.get("reported_finish_position") in (None, ""):
             raise ValueError("equibase_chart_requires_verified_fin_column")
         raw_official = item.get("official_finish_position", refs.get("official_finish_position"))
         raw_reported = item.get("reported_finish_position", refs.get("reported_finish_position"))
@@ -53,6 +53,12 @@ def historical_result_positions(items, source_name):
         normalized.append({**item, "source_refs": clean_refs, "reported_finish_position": reported, "official_finish_position": official,
                            "running_status": status})
     ranks = Counter(r["reported_finish_position"] for r in normalized if r["reported_finish_position"])
+    if ranks and all(row["reported_finish_position"] is not None for row in normalized):
+        next_rank = 1
+        for rank, count in sorted(ranks.items()):
+            if rank != next_rank:
+                raise ValueError("invalid_position_after_dead_heat")
+            next_rank += count
     for rank, count in ranks.items():
         if count > 1 and any(rank < other < rank + count for other in ranks):
             raise ValueError("invalid_position_after_dead_heat")

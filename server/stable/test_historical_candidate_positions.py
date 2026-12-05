@@ -36,3 +36,26 @@ class HistoricalCandidatePositionsTests(TestCase):
                 {"horse_name": "Sentinel", "finish_position": 1, "source_refs": {"official_finish_position": 1007}}
             ], source_name="sporting_life")
         self.assertEqual(list(event.results.values_list("pk", flat=True)), [existing.pk])
+
+    def test_legacy_pdf_order_and_invalid_tie_are_rejected(self):
+        from stable.services.historical_candidate_positions import historical_result_positions
+
+        ordered = [{"finish_position": i, "source_refs": {"official_finish_position": n}}
+                   for i, n in enumerate((1, 1, 2), 1)]
+        with self.assertRaisesMessage(ValueError, "invalid_position_after_dead_heat"):
+            historical_result_positions(ordered, "jra_official_result_page")
+        with self.assertRaisesMessage(ValueError, "equibase_chart_requires_verified_fin_column"):
+            historical_result_positions(ordered, "equibase_pdf_chart")
+
+    def test_third_party_or_explicit_empty_official_rank_cannot_leak_from_refs(self):
+        from stable.services.historical_candidate_positions import historical_result_positions
+        from stable.services.race_information_display import _position
+
+        row = {"finish_position": 1, "source_refs": {"official_finish_position": 1}}
+        parsed, = historical_result_positions([row], "just_horse_racing_results")
+        self.assertEqual(parsed["reported_finish_position"], 1)
+        self.assertIsNone(parsed["source_refs"]["official_finish_position"])
+        parsed, = historical_result_positions([{**row, "official_finish_position": None}],
+                                              "jra_official_result_page")
+        self.assertIsNone(parsed["official_finish_position"])
+        self.assertEqual(_position(parsed).state, "missing")
