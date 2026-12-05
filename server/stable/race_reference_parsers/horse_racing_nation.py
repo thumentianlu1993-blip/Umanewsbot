@@ -41,8 +41,9 @@ def _trainer_jockey(cell) -> tuple[str, str, str]:
 
 
 def _horse_name(cell) -> tuple[str, str, str]:
-    link = cell.find("a", href=True)
-    raw = text(link.get_text(" ", strip=True) if link else cell.get_text(" ", strip=True))
+    horse = cell.find("h4", recursive=False) or cell
+    link = horse.find("a", href=True)
+    raw = text((link or horse).get_text(" ", strip=True))
     return _normalized_horse_name(raw), raw, link["href"] if link else ""
 
 
