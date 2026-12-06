@@ -1001,7 +1001,9 @@
     "server/stable/migrations/0086_p01_news_quality.py",
     "server/stable/migrations/0087_p01_immutable_publication.py",
     "server/stable/migrations/0088_p01_sealed_evidence.py",
-    "deploy/docker/start-race-priority-worker.sh"
+    "deploy/docker/start-race-priority-worker.sh",
+    ".gitattributes",
+    "scripts/application_image_test_worker.py"
   ],
   "paths": {
     "docs/changes/next-version-capabilities/lanes/C/U01-offline-cases.json": [
@@ -1956,6 +1958,37 @@
     ],
     "docs/changes/us-race-automation/ci-scope-equibase-339.json": [
       "us_source_collection"
+    ],
+    "server/stable/testing_public_probe/versioned.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/test_public_probe_template_versions.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/evidence-contract.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/display-delta.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/manifest.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/envelope.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/contract.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/ci_real_cache/**": [
+      "module:stable.test_historical_race_detail_direct_urls",
+      "module:stable.test_historical_race_detail_distance_metadata",
+      "module:stable.test_historical_race_detail_runner_v2_package_identity"
+    ],
+    "server/stable/real_cache_test_fixture.py": [
+      "module:stable.test_historical_race_detail_direct_urls",
+      "module:stable.test_historical_race_detail_distance_metadata",
+      "module:stable.test_historical_race_detail_runner_v2_package_identity"
     ]
   },
   "symbols": {

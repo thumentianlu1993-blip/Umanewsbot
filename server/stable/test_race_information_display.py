@@ -249,3 +249,224 @@ class TokyoNonListedDisplayTests(SimpleTestCase):
         self.assertEqual(fields['weight'].text, '118磅（约53.5千克）')
         self.assertEqual(fields['odds'].text, '4/6（分数）')
         self.assertEqual(fields['status'].text, '完赛')
+
+
+class EditionDisplayFormatTests(SimpleTestCase):
+    def test_spelled_distances_and_japanese_jump_prefix(self):
+        from stable.services.race_field_normalization import parse_display_distance as parse
+
+        for raw, expected in [
+            ('One And One Sixteenth Miles', '1英里330英尺（约1710米）'),
+            ('About Six And One Half Furlongs', '约4290英尺（约1308米）'),
+            ('障3,390メートル', '3390米'),
+        ]:
+            with self.subTest(raw=raw):
+                self.assertEqual(parse(raw).text, expected)
+        for raw in ('One And Sixteen Miles', 'One Mile About', '障3,390', 'Two And Three Twice Miles'):
+            self.assertEqual(parse(raw).state, 'unknown')
+
+    def test_british_compound_distance_has_explicit_imperial_components(self):
+        from stable.services.race_information_display import event_fields
+
+        def distance(raw, units=''):
+            return event_fields(dict(country_region='united_kingdom', distance_text=raw,
+                source_refs={'field_units': {'distance_text': units}}))['distance']
+        meta = {'external_race_id': 'rac_123', 'local_date': '2026-09-01', 'source_sha256': 'a' * 64,
+                'source_url': 'https://api.theracingapi.com/v1/results/rac_123', 'distance_text': '1m3f219y'}
+        e = {'country_region': 'united_kingdom', 'distance_text': '1m3f219y', 'local_date': '2026-09-01',
+             'source_refs': {'uk_race_metadata': meta, 'uk_target_v1': {'external_race_id': 'rac_123'}}}
+        self.assertEqual(event_fields(e)['distance'].text, distance('1mi 3f 219y').text)
+        self.assertEqual(event_fields({**e, 'local_date': '2026-09-02'})['distance'].state, 'unknown')
+        self.assertEqual(distance('0m7f0y', 'mile').text, distance('7f').text)
+        for raw in ('1m', '2m 1f', '3m 1/2f', '2m 41/2f', '2m 1f+', 'AWT', '9'):
+            self.assertNotEqual(distance(raw).state, 'normalized')
+        self.assertNotEqual(distance('1m 3f', 'meter').state, 'normalized')
+
+    def test_surface_and_jump_type_have_independent_labels(self):
+        from stable.services.race_information_display import event_fields
+
+        aw = event_fields({'country_region': 'united_kingdom', 'surface': 'AW'})
+        self.assertEqual(aw['surface'].text, '复合赛道')
+        jumps = event_fields({'country_region': 'france', 'normalized_race_type': 'unknown', 'surface': 'jumps'})
+        self.assertEqual(jumps['race_type'].text, '障碍')
+        self.assertNotEqual(jumps['surface'].text, '草地')
+
+    def test_french_fillies_share_the_general_label_and_retain_aqps(self):
+        from stable.services.race_information_display import event_fields
+        obj = dict(country_region='france', eligibility_text='conditions', source_refs={
+            'france_basic_v1': {'version': 1, 'fields': {'eligibility': {
+                'value': 'conditions', 'minimum_age': 3, 'age_open_ended': True,
+                'sex_restriction': 'female', 'eligibility_constraints': {'horse_category': 'AQPS'}}}}})
+        self.assertEqual(event_fields(obj)['eligibility'].text, '3岁及以上 · 仅限雌马 · AQPS（非纯血马）')
+
+    @override_settings(RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=True)
+    def test_overview_displays_missing_distance_once_and_surface_once(self):
+        from django.template.loader import render_to_string
+        from bs4 import BeautifulSoup
+        from stable.services.race_information_display import event_fields
+        e = RaceEvent(year=2026, slug='format-sample', surface='turf')
+        e.public_display = event_fields(e)
+        doc = BeautifulSoup(render_to_string('stable/public/race_detail.html', {
+            'event': e, 'race_information_enabled': True,
+        }), 'html.parser')
+        labels = [s.get_text(strip=True) for s in doc.select('#overview .race-meta-grid > div > span')]
+        self.assertEqual(labels.count('场地'), 1)
+        self.assertEqual(labels.count('距离'), 1)
+
+    def test_bare_catalogue_distance_does_not_become_official_metres(self):
+        from unittest.mock import patch
+        from stable.management.commands.normalize_race_and_career_fields import _compute_event_normalized
+        from stable.services.race_events import apply_race_event_normalization
+        for region in ('united_kingdom', 'united_states'):
+            event = RaceEvent(country_region=region, distance_text='9', distance_meters_normalized=9,
+                              distance_precision='official_metric')
+            values, _ = _compute_event_normalized(event)
+            self.assertIsNone(values['distance_meters_normalized'])
+            with patch.object(event, 'save'):
+                apply_race_event_normalization(event)
+            self.assertIsNone(event.distance_meters_normalized)
+            self.assertEqual(event.distance_precision, 'unknown')
+            event.source_refs = {'field_units': {'distance_text': 'furlong'}}
+            values, _ = _compute_event_normalized(event)
+            self.assertAlmostEqual(values['distance_meters_normalized'], 1810.512)
+
+    def test_event_manifest_digest_changes_when_the_distance_unit_changes(self):
+        from stable.management.commands.normalize_race_and_career_fields import _compute_input_sha_for_record
+        e = RaceEvent(country_region='united_states', distance_text='9')
+        before = _compute_input_sha_for_record(e)
+        e.source_refs = {'field_units': {'distance_text': 'furlong'}}
+        self.assertNotEqual(_compute_input_sha_for_record(e), before)
+
+    def test_toba_conditions_only_use_matching_age_and_sex_columns(self):
+        from stable.services.race_information_display import event_fields
+        e = dict(country_region='united_states', year=2026, eligibility_text='3U f 3UP F/M R T M',
+                 source_refs={'source_kind': 'toba_american_graded_stakes_2026',
+                              'primary': 'https://toba.org/graded-stakes/2026-races/',
+                              'age': '3U', 'sex': 'f', 'division': '3UP F/M R T M'})
+        self.assertEqual(event_fields(e)['eligibility'].state, 'unknown')
+        for override in ({'eligibility_text': e['eligibility_text']+' extra'}, {'year': 2025},
+                         {'source_refs': {**e['source_refs'], 'sex': ''}},
+                         {'source_refs': {**e['source_refs'], 'primary': ''}}):
+            self.assertNotEqual(event_fields({**e, **override})['eligibility'].state, 'normalized')
+
+    def test_reviewed_backfill_precision_and_source_bound_inputs(self):
+        from decimal import Decimal
+        from stable.services.race_field_normalization import normalize_event_distance
+        from stable.services.race_information_display import event_fields
+        def dist(raw, hint):
+            return normalize_event_distance(RaceEvent(country_region='united_states', distance_text=raw,
+                source_refs={'field_units': {'distance_text': hint}}))
+        self.assertEqual(Decimal(str(dist(6.1, 'furlong').meters)), Decimal('1227.125'))
+        self.assertEqual(dist('About 9', 'furlong').precision, 'approximate_conversion')
+        self.assertEqual(dist('1 1/16', 'mile').meters, 1709.928)
+        self.assertEqual(dist('0', 'furlong').reason.reason_code, 'invalid_distance')
+        self.assertNotEqual(event_fields({'country_region':'united_kingdom', 'distance_text':'100m 20y'})['distance'].state, 'normalized')
+
+    def test_distance_replacement_expires_inherited_unit(self):
+        from stable.services.race_events import _set_unlocked_event_fields
+        event = RaceEvent(country_region='united_states', distance_text='9',
+                          source_refs={'field_units': {'distance_text': 'furlong', 'carried_weight': 'lb'}})
+        fields = _set_unlocked_event_fields(event, {'distance_text': 1.25})
+        self.assertIn('source_refs', fields)
+        self.assertEqual(event.source_refs['field_units'], {'carried_weight': 'lb'})
+
+    def test_toba_digest_distinguishes_original_division(self):
+        from stable.services.race_information_display import event_eligibility_field
+        def field(division):
+            return event_eligibility_field(dict(year=2026,country_region='united_states',
+                eligibility_text='3U f '+division,source_refs=dict(source_kind='toba_american_graded_stakes_2026',
+                primary='https://toba.org/graded-stakes/2026-races/',age='3U',sex='f',division=division)))
+        self.assertNotEqual(field('3UP F/M R T M').input_sha256, field('3UP F/M R D').input_sha256)
+
+    def test_equivalent_event_inputs_share_storage_precision_and_cannot_borrow_catalog_units(self):
+        from stable.services.race_events import _set_unlocked_event_fields
+        from stable.services.race_information_display import event_fields
+        from stable.services.race_field_normalization import normalize_event_distance
+        e = RaceEvent(country_region='united_states', distance_text='6.1f')
+        self.assertEqual(normalize_event_distance(e).meters, 1227.125)
+        e.source_refs = {'field_units': {'distance_text': 'furlong'}}
+        e.distance_text = '约 9'
+        self.assertEqual(normalize_event_distance(e).meters, 1810.512)
+        j = RaceEvent(year=2026, country_region='japan', distance_text='1800m',
+                      source_refs={'source_kind':'jra_official_graded_race_list',
+                                   'primary':'https://www.jra.go.jp/datafile/seiseki/replay/2026/jyusyo.html'})
+        _set_unlocked_event_fields(j, {'distance_text':'2m'})
+        self.assertNotEqual(event_fields(j)['distance'].state, 'normalized')
+        self.assertIsNone(normalize_event_distance(j).meters)
+
+    def test_event_writer_cannot_accept_a_partial_or_unitless_public_distance(self):
+        from stable.services.race_field_normalization import normalize_event_distance
+        for region, raw, reason in [('united_states','1.25m','ambiguous_unit'),
+                                    ('united_kingdom','100m 20y','ambiguous_unit'),
+                                    ('united_states','0f','invalid_distance')]:
+            with self.subTest(raw=raw):
+                d = normalize_event_distance(RaceEvent(country_region=region,distance_text=raw))
+                self.assertIsNone(d.meters)
+                self.assertEqual(d.reason.reason_code, reason)
+
+
+class EditionFactTests(SimpleTestCase):
+    def test_edition_proof_matches_local_date_slug_and_stored_value(self):
+        from stable.services.race_information_display import event_fields
+        proof = dict(slug='tokyo-1', date='2026-01-05', value='flat',
+                     source='https://www.jra.go.jp/datafile/seiseki/replay/2026/001.html', sha256='a' * 64)
+        event = dict(country_region='japan', slug='tokyo-1', local_date='2026-01-05',
+                     normalized_race_type='flat', source_refs={'edition_fields_v1': {'normalized_race_type': proof}})
+        self.assertEqual(event_fields(event)['race_type'].text, '平地')
+        for override in ({'local_date': '2025-01-05'}, {'slug': 'other'}, {'normalized_race_type': 'jumps'}):
+            self.assertNotEqual(event_fields({**event, **override})['race_type'].text, '平地')
+
+    def test_japan_colts_and_fillies_and_us_sealed_track(self):
+        from stable.services.race_information_display import event_fields
+        self.assertEqual(event_fields(dict(country_region='japan', eligibility_text='3歳牡・牝'))['eligibility'].text,
+                         '3岁 · 仅限雄马和雌马（不含阉马）')
+        event = dict(country_region='united_states', source_refs={'us_race_metadata':
+                     {'going': 'sloppy', 'going_raw': 'Sloppy (Sealed)'}})
+        self.assertEqual(event_fields(event)['going'].text, '湿泥地（sloppy (Sealed)）')
+
+    def test_yearbook_and_edition_are_not_interchangeable(self):
+        from stable.services.race_information_display import event_fields
+        proof = dict(slug='event', date='2026-01-08', value='4yo+', original='3UP F/M R T M',
+                     source='https://toba.org/graded-stakes/2026-races/', sha256='3' * 64)
+        event = dict(country_region='united_states', slug='event', local_date='2026-01-08',
+                     eligibility_text='4yo+', source_refs={'edition_fields_v1': {'eligibility_text': proof}})
+        self.assertNotIn('entry_rules_original', event_fields(event))
+        proof['source'] = 'https://www.equibase.com/yearbook/Result.cfm?cy=USA&de=D&rd=2026-01-08&rn=7&tk=SA'
+        self.assertNotIn('entry_rules_original', event_fields(event))
+
+    def test_weight_allowance_is_not_an_entry_restriction(self):
+        from stable.services.race_information_display import event_fields
+        raw = 'Pour chevaux de 3 ans. Poids 59 kg. Les chevaux n’ayant pas gagné un Groupe I AQPS recevront 2 kg.'
+        event = dict(country_region='france', eligibility_text=raw, source_refs={'france_basic_v1':
+                     {'version': 1, 'fields': {'eligibility': {'value': raw, 'minimum_age': 3}}}})
+        fields = event_fields(event)
+        self.assertEqual(fields['eligibility'].text, '3岁')
+        self.assertNotIn('entry_rules_original', fields)
+
+    def test_hong_kong_rail_position_and_going_are_edition_bound(self):
+        from stable.services.race_information_display import event_fields
+        base = dict(country_region='hong_kong', slug='hk-one', local_date='2026-09-06',
+                    course_layout_text='A', going_text='好地至快地')
+        proof = dict(date=base['local_date'], slug=base['slug'], sha256='3' * 64,
+                     source='https://racing.hkjc.com/en-us/local/information/archive/localresults?racedate=2026/09/06&racecourse=ST&RaceNo=3')
+        base['source_refs'] = {'result_url': proof['source'].replace('/archive/', '/').replace('2026/09/06', '2026%2F09%2F06'), 'edition_fields_v1': {key: dict(proof, value=base[key]) for key in ('going_text', 'course_layout_text')}}
+        self.assertEqual(event_fields(base)['layout'].text, 'A跑道')
+        self.assertEqual(event_fields(base)['going'].text, '好地至快地')
+        self.assertNotEqual(event_fields({**base, 'local_date':'2026-09-07'})['layout'].text, 'A跑道')
+        proof_field = base['source_refs']['edition_fields_v1']['course_layout_text']
+        proof_field['source'] = proof_field['source'].replace('RaceNo=3', 'RaceNo=4')
+        self.assertNotEqual(event_fields(base)['layout'].text, 'A跑道')
+
+    def test_bha_same_catalogue_code_can_mean_different_sex_restrictions(self):
+        from stable.services.race_information_display import event_fields
+        url = 'https://media.britishhorseracing.com/bha/Publications/Pattern_Listed_Books/British_Flat_Pattern_Listed_2026.pdf'
+        proof = dict(date='2026-09-12', slug='st-leger', value='3yo C', source=url, sha256='a' * 64,
+                     physical_page=137, catalogue_name='St Leger Stakes', original='for three yrs old colts and fillies only')
+        refs = {'uk_target_v1': {'reviewed_date': proof['date']}, 'uk_catalogue_v1': {
+            'name':'St Leger Stakes', 'source_url':url, 'physical_page':137, 'source_sha256': proof['sha256']},
+            'edition_fields_v1': {'eligibility_text':proof}}
+        event = dict(country_region='united_kingdom', local_date=proof['date'], slug=proof['slug'],
+                     eligibility_text='3yo C', source_refs=refs)
+        self.assertEqual(event_fields(event)['eligibility'].text, '3岁 · 仅限雄马和雌马（不含阉马）')
+        proof['physical_page'] += 1
+        self.assertNotEqual(event_fields(event)['eligibility'].state, 'normalized')
