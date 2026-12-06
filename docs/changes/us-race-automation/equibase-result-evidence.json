@@ -187,5 +187,23 @@
       "The Grey Wizard (IRE)"
     ],
     "winning_time": "2:27.37"
+  },
+  "elkhorn_production_import": {
+    "verified_at": "2026-12-06T10:31:28.568891+00:00",
+    "historical_target_id": 73701,
+    "event_id": 21035,
+    "resolution_status": "imported",
+    "results_status": "complete",
+    "visibility_status": "draft",
+    "official_chart_url": "https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8",
+    "source_pdf_sha256": "4723b62435c6c1630585ecf868b6d358675101b59a04e0658162001a904a258b",
+    "manifest_sha256": "7301a01f7aeff038ffd93ceb943bd0e87a0ef9cdb58a6dd8b5b92a1d86b8f683",
+    "finishers": 9,
+    "scratches": [
+      "Foreign Relations",
+      "Winning Spirit (GER)"
+    ],
+    "winning_time": "2:27.37",
+    "equibase_requests": 0
   }
 }

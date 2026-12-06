@@ -4,7 +4,9 @@
 
 同日以生产历史目录的真实缺口补验：目标 73701 的 Elkhorn Stakes 从 America’s Best Racing 的 Equibase 署名赛果表取到九个完赛名次和两匹退赛，名次与赛场赛报一致。目标 70606 的 2017 Kentucky Derby 从主办方目录取到 Equibase 原版 PDF。两场均未回写生产。复用步骤见[美国赛果查询入口](race_calendar_source_registry.md#美国已赛场次缺赛果时的-equibase-查询入口)。
 
-随后在 Equibase 主站通过 Historical Charts 选择 Keeneland、2024 年 4 月、20 日及 Race 8，浏览器实际显示两页单场成绩单，核对九匹完赛顺序与冠军时间 2:27.37。此次仅核验一场，历史目标 73701 仍待入库。[主站成绩单](https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8)
+随后在 Equibase 主站通过 Historical Charts 选择 Keeneland、2024 年 4 月、20 日及 Race 8，浏览器实际显示两页单场成绩单，核对九匹完赛顺序与冠军时间 2:27.37。此次仅核验一场。[主站成绩单](https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8)
+
+同日复用浏览器留存的官方 PDF，将 Elkhorn Stakes 写入生产历史目标 73701，关联草稿赛事 21035。独立读回核对了 9 个完赛名次、2 匹退赛、冠军用时 2:27.37 和官方成绩单链接。此次补录对 Equibase 的请求数为 0。[补录回执](changes/us-race-automation/equibase-result-evidence.json)
 
 ## 2026-11-23：采集失败分类与留存（开发中，未发布）
 
