@@ -99,16 +99,14 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
             title = re.search(r"^STAKES (.+?)(?: Grade | - |$)", text, re.M)
 
             def title_key(value):
-                return compact(
-                    re.sub(
-                        r"\s+(?:Stakes|S\.?)\s*(?:\(G[123]\))?$", "", value, flags=re.I
-                    )
-                )
+                value = re.split(r"\s+presented by\s+", value, flags=re.I)[0]
+                value = re.sub(r"\s+(?:Stakes|S\.?)\s*(?:\(G[123]\))?$", "", value, flags=re.I)
+                return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
 
             if (
                 not title
                 or not title_key(race_name)
-                or title_key(race_name) not in title_key(title[1])
+                or not (" " + title_key(title[1])).endswith(" " + title_key(race_name))
             ):
                 raise ValueError("equibase_chart_title")
             if re.search(

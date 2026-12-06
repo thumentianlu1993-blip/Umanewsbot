@@ -68,6 +68,7 @@ def archived_chart(record, track, race_number):
         )
     accepted_keys = [_chart_url_key(candidate) for candidate in accepted_urls]
     digests = set()
+    fetched_times = []
     for ref in refs:
         if isinstance(ref, str):
             ref = {"url": ref, "provider": "equibase"}
@@ -83,6 +84,14 @@ def archived_chart(record, track, race_number):
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
                 raise ValueError("留存成绩单的文件摘要无效。")
             digests.add(digest)
+            stamp = ref.get("fetched_at") or ref.get("observed_at")
+            if stamp:
+                if not isinstance(stamp, str):
+                    raise ValueError("equibase_archive_clock")
+                acquired = datetime.fromisoformat(stamp)
+                if timezone.is_naive(acquired):
+                    raise ValueError("equibase_archive_clock")
+                fetched_times.append(acquired)
     if not digests:
         return None
     if len(digests) != 1:
@@ -101,7 +110,9 @@ def archived_chart(record, track, race_number):
             or hashlib.sha256(data).hexdigest() != digest
         ):
             raise ValueError("留存成绩单未通过文件校验，请检查原件。")
-        return data
+        if not fetched_times:
+            raise ValueError("equibase_archive_clock")
+        return data, min(fetched_times)
     return None
 
 
@@ -151,7 +162,7 @@ def chart_target(event, now, external_id=None):
         "external_race_id"
     ) == f"{track}:{event.local_date}:{number}" and meta.get("off_time"):
         time_match = re.fullmatch(
-            r"(?:(\d+):)?(\d{1,2}(?:\.\d+)?)", meta.get("winning_time", "")
+            r"(?:(\d+):)?(\d{1,2}(?:\.\d+)?)", str(meta.get("winning_time") or "")
         )
         if time_match:
             try:
@@ -200,10 +211,12 @@ def reserve_chart(event, track, number):
         event.local_date,
         event.source_refs.get("us_target_v1"),
     )
+    expected_course = event.racecourse
     event = RaceEvent.objects.select_for_update().get(pk=event.pk)
     if (
         event.local_date != expected_day
         or event.source_refs.get("us_target_v1") != expected_binding
+        or event.racecourse != expected_course
     ):
         raise JraFetchError("equibase_no_longer_due")
     occurrence = f"{track}:{event.local_date}:{number}"
@@ -285,15 +298,19 @@ def fallback_observation(event, route, source, now):
     if not target:
         return None
     track, number = target
-    if track not in route.venue_aliases or route.timezone != event.timezone_name:
+    from .race_source_identity import normalize_name
+
+    aliases = {normalize_name(name) for name in route.venue_aliases.get(track, [])}
+    if normalize_name(event.racecourse) not in aliases or route.timezone != event.timezone_name:
         return None
     binding = event.source_refs["us_target_v1"]
     url = pdf_url(event.local_date, track, number)
     if not route.permits_url(url):
         return None
-    raw = archived_chart(event, track, number)
-    observed = now
-    if raw is None:
+    archive = archived_chart(event, track, number)
+    if archive:
+        raw, observed = archive
+    else:
 
         def validate(candidate):
             if candidate != url:
@@ -335,6 +352,12 @@ def fallback_observation(event, route, source, now):
         card=card,
         starter_count=int(count) if catalogue else None,
     )
+    if catalogue and binding.get("winner"):
+        from .us_flat_results import horse_key
+
+        winners = {horse_key(r["horse_name"]) for r in rows if r["reported_finish_position"] == 1}
+        if horse_key(binding["winner"]) not in winners:
+            raise ValueError("equibase_catalogue_winner_mismatch")
     digest = hashlib.sha256(raw).hexdigest()
     evidence = {"url": url, "sha256": digest, "fetched_at": observed.isoformat()}
     for row in rows:

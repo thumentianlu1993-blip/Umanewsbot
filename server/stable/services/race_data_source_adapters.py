@@ -992,7 +992,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 route=route,
                 now=now,
                 fetcher=fetcher,
-                allow_equibase=fetcher is None and archive_receipt is None,
+                allow_equibase=(fetcher is None and archive_receipt is None
+                                and set(claim.data_kinds) == {"result"}),
                 kind="result" if "result" in claim.data_kinds else "racecard",
             )
         from stable.services.race_source_identity import resolve_observation

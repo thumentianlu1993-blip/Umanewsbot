@@ -54,6 +54,17 @@ class USWorkflowTests(TestCase):
         result=run_multisource_claim(claim=claims[0],now=NOW,fetcher=self.fetch)
         self.assertTrue(result['processed'],result)
 
+    def test_primary_result_during_equibase_cooldown(self):
+        from datetime import timedelta
+        models.RaceLiveHostBudget.objects.create(host="www.equibase.com", min_interval_ms=1800000,
+            next_allowed_at=NOW + timedelta(minutes=30))
+        with patch("stable.services.equibase_lookup.fallback_observation",
+                   side_effect=AssertionError("primary already published")):
+            value = fetch_bound_observation(event=self.event, route=self.route, now=NOW,
+                fetcher=self.fetch, allow_equibase=True)
+        self.assertEqual(value["result_phase"], "official")
+        self.assertFalse(models.OperationLog.objects.filter(action_type="equibase_chart_lookup").exists())
+
     @override_settings(RACE_DATA_SYNC_US_EQUIBASE_RESULTS_ENABLED=True)
     def test_live_result_claim_gets_single_official_pdf_after_primary_gap(self):
         from copy import deepcopy
@@ -76,13 +87,18 @@ class USWorkflowTests(TestCase):
         directory = self.enterContext(TemporaryDirectory())
         capacity['RACE_DATA_RAW_ARTIFACT_ROOTS'] = (directory,)
         self.enterContext(override_settings(**capacity))
+        from stable.services.us_flat_collection import DRF_INDEX, SL_INDEX
+        # 目录缺本场，日程仍未发布终报，驱动主源的真实缺报分支。
+        self.docs[DRF_INDEX] = self.docs[DRF_INDEX].replace(b'CD2026110708.pdf', b'CD2026110608.pdf')
+        day_url = SL_INDEX + str(self.event.local_date)
+        self.docs[day_url] = self.docs[day_url].replace(b'WEIGHEDIN', b'SCHEDULED')
         with patch('stable.services.race_data_source_adapters.load_multisource_policy',return_value=policy), patch(
-                'stable.services.us_race_source.fetch_us_observation',side_effect=ValueError('not_published')), patch(
+                'stable.services.race_data_source_adapters.fetch_source_page', new=self.fetch), patch(
                 'stable.services.equibase_lookup.database_now',return_value=NOW), patch(
                 'requests.get',return_value=http) as request:
             decision = attach_multisource_observation(self.value,policy=policy,now=NOW)
             self.assertIn(decision.action,{'acquired','attached'},decision)
-            claim, = claim_multisource_events(event_ids=[self.event.pk],now=NOW,historical=True)
+            claim, = claim_multisource_events(event_ids=[self.event.pk],now=NOW)
             result = run_multisource_claim(claim=claim,now=NOW)
         self.assertTrue(result['processed'],result)
         from stable.services.race_pre_race import _fetch_bounded_html

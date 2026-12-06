@@ -90,6 +90,29 @@ class AutomaticChartTests(TestCase):
             OperationLog.objects.filter(action_type="equibase_chart_lookup").count(), 3
         )
 
+    def test_private_chart_preserves_original_acquisition_clock_and_checks_digest(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        race = event()
+        data = b"%PDF-sample"
+        digest = hashlib.sha256(data).hexdigest()
+        ref = dict(provider="equibase", url=eq.pdf_url(race.local_date, "KEE", 8),
+                   sha256=digest, fetched_at=NOW.isoformat())
+        race.source_refs["official_result_chart"] = ref
+        with TemporaryDirectory() as folder, self.settings(RACE_DATA_RAW_ARTIFACT_ROOTS=(folder,)):
+            path = Path(folder) / "equibase" / (digest + ".pdf")
+            path.parent.mkdir()
+            path.write_bytes(data)
+            self.assertEqual(eq.archived_chart(race, "KEE", 8), (data, NOW))
+            ref.pop("fetched_at")
+            with self.assertRaisesRegex(ValueError, "archive_clock"):
+                eq.archived_chart(race, "KEE", 8)
+            path.write_bytes(b"%PDF-other")
+            with self.assertRaisesRegex(ValueError, "校验"):
+                eq.archived_chart(race, "KEE", 8)
+
     def test_actual_finish_takes_precedence_over_estimate_and_missing_time_skips(self):
         race = event()
         race.source_refs["us_race_metadata"] = dict(
@@ -195,6 +218,7 @@ class ChartParsingTests(TestCase):
             {"track": "KEE"},
             {"day": NOW.date()},
             {"race_name": "Other Stakes"},
+            {"race_name": "River Stakes"},
             {"card": args["card"][:2]},
             {"card": []},
         ):
