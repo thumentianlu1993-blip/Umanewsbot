@@ -77,7 +77,8 @@ from stable.services.terms import source_term_matches_text
 from stable.services.race_field_normalization import (
     RACE_FIELD_NORMALIZATION_VERSION,
     compute_input_sha256,
-    normalize_distance,
+    normalize_event_distance,
+    event_distance_unit_inputs,
     normalize_eligibility,
     normalize_surface_race_type_layout_going,
 )
@@ -7022,14 +7023,12 @@ def apply_race_event_normalization(event: RaceEvent) -> None:
 
     # --- Distance ---
     try:
-        distance_result = normalize_distance(
-            raw_value=event.distance_text,
-            official_metric_meters=None,
-        )
-        if distance_result.meters is not None:
-            event.distance_meters_normalized = float(distance_result.meters) if distance_result.meters is not None else None
+        distance_result = normalize_event_distance(event)
+        if distance_result.meters is not None or distance_result.reason.reason_code == 'ambiguous_unit':
+            event.distance_meters_normalized = distance_result.meters
         event.distance_precision = distance_result.precision.value
         input_parts["distance_text"] = event.distance_text
+        input_parts.update(event_distance_unit_inputs(event))
     except Exception as exc:
         issues.append({"field": "distance", "error": str(exc)})
 

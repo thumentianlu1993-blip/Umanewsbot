@@ -261,11 +261,35 @@ class PublicGradeCode(Func):
 def filter_public_grade(queryset, codes):
     return queryset.alias(credible_public_grade=PublicGradeCode()).filter(credible_public_grade__in=codes)
 
+def event_eligibility_field(obj):
+    raw = value(obj, 'eligibility_text')
+    refs = value(obj, 'source_refs', {})
+    if (value(obj, 'country_region') == 'united_states' and value(obj, 'year') == 2026
+            and isinstance(refs, dict) and refs.get('source_kind') == 'toba_american_graded_stakes_2026'
+            and refs.get('primary') == 'https://toba.org/graded-stakes/2026-races/'):
+        # TOBA 单列年龄和性别。Division 另含跑道及途程分组，不能拼进资格翻译。
+        age, sex, division = (refs.get(k) for k in ('age', 'sex', 'division'))
+        if age in ('2', '3', '3U') and sex in ('', 'f') and isinstance(division, str):
+            prefix = {'2': '2YO', '3': '3YO', '3U': '3UP'}[age]
+            if sex == 'f':
+                prefix += ' F/M' if age == '3U' else ' F'
+            if (raw == ' '.join(filter(None, (age, sex, division)))
+                    and re.fullmatch(re.escape(prefix) + r' (?:[DT]|(?:T )?SPR|R [DT](?: [LM])?)', division)):
+                return parse_display_eligibility(age[0] + 'yo' + ('+' if age == '3U' else '')
+                                                 + (' fillies and mares' if sex else ''))
+    return parse_display_eligibility(raw)
+
+
 def event_fields(obj):
     ctx = source_context(obj)
     date_field, time_field = _time_fields(obj)
     grade_raw = value(obj, 'grade_text')
     surface_raw = value(obj, 'surface')
+    race_type = value(obj, 'race_type_text')
+    if not race_type and value(obj, 'country_region') in {'france', 'united_states', 'united_kingdom'}:
+        race_type = value(obj, 'normalized_race_type')
+    if race_type in ('', None, 'unknown') and surface_raw == 'jumps':
+        race_type = 'jumps'
     from .race_field_normalization import _display_text
     import re
     class_text = _display_text(grade_raw).upper()
@@ -280,14 +304,14 @@ def event_fields(obj):
                      if ctx['distance_unit_conflict'] else
                      parse_display_distance(value(obj, 'distance_text'), unit_hint=ctx['distance_unit'], context=ctx)),
         'surface': parse_display_surface(surface_raw),
-        'race_type': parse_display_race_type(value(obj,'race_type_text') or (value(obj,'normalized_race_type') if value(obj,'country_region') in {'france','united_states','united_kingdom'} else '') or ('jumps' if surface_raw == 'jumps' else '')),
+        'race_type': parse_display_race_type(race_type),
         'layout': parse_display_layout(value(obj,'course_layout_text')),
         'prize': (parse_display_money(value(obj,'prize_amount'), currency=value(obj,'prize_currency'), kind='total')
                   if value(obj,'prize_amount', None) is not None else parse_display_money(value(obj,'prize_text'))),
         'weather': display_field('',state='missing',reason='unsupported_missing_source'),
         'going': display_field(value(obj,'going_text'),state='unknown' if value(obj,'going_text') else 'missing',reason='going_profile_required' if value(obj,'going_text') else 'unsupported_missing_source'),
         'race_class': display_field(grade_raw, klass) if klass else display_field('', state='missing', reason='missing'),
-        'eligibility': parse_display_eligibility(value(obj, 'eligibility_text')),
+        'eligibility': event_eligibility_field(obj),
         'racecourse': display_field(value(obj, 'racecourse'), value(obj, 'racecourse'), state='preserved'),
         'date': date_field, 'time': time_field,
     }

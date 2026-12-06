@@ -249,3 +249,97 @@ class TokyoNonListedDisplayTests(SimpleTestCase):
         self.assertEqual(fields['weight'].text, '118磅（约53.5千克）')
         self.assertEqual(fields['odds'].text, '4/6（分数）')
         self.assertEqual(fields['status'].text, '完赛')
+
+
+class EditionDisplayFormatTests(SimpleTestCase):
+    def test_spelled_distances_and_japanese_jump_prefix(self):
+        from stable.services.race_field_normalization import parse_display_distance as parse
+
+        for raw, expected in [
+            ('One And One Sixteenth Miles', '1英里330英尺（约1710米）'),
+            ('About Six And One Half Furlongs', '约4290英尺（约1308米）'),
+            ('障3,390メートル', '3390米'),
+        ]:
+            with self.subTest(raw=raw):
+                self.assertEqual(parse(raw).text, expected)
+        for raw in ('One And Sixteen Miles', 'One Mile About', '障3,390', 'Two And Three Twice Miles'):
+            self.assertEqual(parse(raw).state, 'unknown')
+
+    def test_british_compound_distance_has_explicit_imperial_components(self):
+        from stable.services.race_information_display import event_fields
+
+        def distance(raw, units=''):
+            return event_fields(dict(country_region='united_kingdom', distance_text=raw,
+                source_refs={'field_units': {'distance_text': units}}))['distance']
+        self.assertEqual(distance('1m3f219y').text, distance('1mi 3f 219y').text)
+        self.assertEqual(distance('0m7f0y').text, distance('7f').text)
+        for raw in ('1m', '2m 1f', '3m 1/2f', '2m 41/2f', '2m 1f+', 'AWT', '9'):
+            self.assertNotEqual(distance(raw).state, 'normalized')
+        self.assertNotEqual(distance('1m 3f', 'meter').state, 'normalized')
+
+    def test_surface_and_jump_type_have_independent_labels(self):
+        from stable.services.race_information_display import event_fields
+
+        aw = event_fields({'country_region': 'united_kingdom', 'surface': 'AW'})
+        self.assertEqual(aw['surface'].text, '复合赛道')
+        jumps = event_fields({'country_region': 'france', 'normalized_race_type': 'unknown', 'surface': 'jumps'})
+        self.assertEqual(jumps['race_type'].text, '障碍')
+        self.assertNotEqual(jumps['surface'].text, '草地')
+
+    def test_french_fillies_share_the_general_label_and_retain_aqps(self):
+        from stable.services.race_information_display import event_fields
+        obj = dict(country_region='france', eligibility_text='conditions', source_refs={
+            'france_basic_v1': {'version': 1, 'fields': {'eligibility': {
+                'value': 'conditions', 'minimum_age': 3, 'age_open_ended': True,
+                'sex_restriction': 'female', 'eligibility_constraints': {'horse_category': 'AQPS'}}}}})
+        self.assertEqual(event_fields(obj)['eligibility'].text, '3岁及以上 · 仅限雌马 · AQPS（非纯血马）')
+
+    @override_settings(RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=True)
+    def test_overview_displays_missing_distance_once_and_surface_once(self):
+        from django.template.loader import render_to_string
+        from bs4 import BeautifulSoup
+        from stable.services.race_information_display import event_fields
+        e = RaceEvent(year=2026, slug='format-sample', surface='turf')
+        e.public_display = event_fields(e)
+        doc = BeautifulSoup(render_to_string('stable/public/race_detail.html', {
+            'event': e, 'race_information_enabled': True,
+        }), 'html.parser')
+        labels = [s.get_text(strip=True) for s in doc.select('#overview .race-meta-grid > div > span')]
+        self.assertEqual(labels.count('场地'), 1)
+        self.assertEqual(labels.count('距离'), 1)
+
+    def test_bare_catalogue_distance_does_not_become_official_metres(self):
+        from unittest.mock import patch
+        from stable.management.commands.normalize_race_and_career_fields import _compute_event_normalized
+        from stable.services.race_events import apply_race_event_normalization
+        for region in ('united_kingdom', 'united_states'):
+            event = RaceEvent(country_region=region, distance_text='9', distance_meters_normalized=9,
+                              distance_precision='official_metric')
+            values, _ = _compute_event_normalized(event)
+            self.assertIsNone(values['distance_meters_normalized'])
+            with patch.object(event, 'save'):
+                apply_race_event_normalization(event)
+            self.assertIsNone(event.distance_meters_normalized)
+            self.assertEqual(event.distance_precision, 'unknown')
+            event.source_refs = {'field_units': {'distance_text': 'furlong'}}
+            values, _ = _compute_event_normalized(event)
+            self.assertAlmostEqual(values['distance_meters_normalized'], 1810.512)
+
+    def test_event_manifest_digest_changes_when_the_distance_unit_changes(self):
+        from stable.management.commands.normalize_race_and_career_fields import _compute_input_sha_for_record
+        e = RaceEvent(country_region='united_states', distance_text='9')
+        before = _compute_input_sha_for_record(e)
+        e.source_refs = {'field_units': {'distance_text': 'furlong'}}
+        self.assertNotEqual(_compute_input_sha_for_record(e), before)
+
+    def test_toba_conditions_only_use_matching_age_and_sex_columns(self):
+        from stable.services.race_information_display import event_fields
+        e = dict(country_region='united_states', year=2026, eligibility_text='3U f 3UP F/M R T M',
+                 source_refs={'source_kind': 'toba_american_graded_stakes_2026',
+                              'primary': 'https://toba.org/graded-stakes/2026-races/',
+                              'age': '3U', 'sex': 'f', 'division': '3UP F/M R T M'})
+        self.assertEqual(event_fields(e)['eligibility'].text, '3岁及以上 · 仅限雌马')
+        for override in ({'eligibility_text': e['eligibility_text']+' extra'}, {'year': 2025},
+                         {'source_refs': {**e['source_refs'], 'sex': ''}},
+                         {'source_refs': {**e['source_refs'], 'primary': ''}}):
+            self.assertNotEqual(event_fields({**e, **override})['eligibility'].state, 'normalized')

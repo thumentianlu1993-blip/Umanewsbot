@@ -88,7 +88,7 @@
         <div><span>日期</span><b>{% race_field event "date" event.local_date|date:"Y-m-d"|default:"待定" %}</b></div>
         <div><span>时间</span><b>{% race_field event "time" event.public_time_label %}</b></div>
         <div><span>马场</span><b>{% race_field event "racecourse" event.racecourse %}</b></div>
-        {% if event.distance_text %}<div><span>距离</span><b>{% race_field event "distance" event.distance_text %}</b></div>{% elif event.surface %}<div><span>场地</span><b>{% race_field event "surface" event.get_surface_display %}</b></div>{% endif %}
+        {% if event.distance_text or race_information_enabled %}<div><span>距离</span><b>{% race_field event "distance" event.distance_text %}</b></div>{% elif event.surface %}<div><span>场地</span><b>{% race_field event "surface" event.get_surface_display %}</b></div>{% endif %}
         {% race_field event "eligibility" as eligibility %}{% if eligibility %}<div><span>参赛条件</span><b>{{ eligibility }}</b></div>{% endif %}
         <div><span>状态</span><b>{{ status_label }}</b></div>
       </div>

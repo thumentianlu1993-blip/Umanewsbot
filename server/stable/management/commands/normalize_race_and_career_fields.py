@@ -47,6 +47,8 @@ from stable.services.race_field_normalization import (
     NormalizedRaceType,
     compute_input_sha256,
     normalize_distance,
+    normalize_event_distance,
+    event_distance_unit_inputs,
     normalize_eligibility,
     normalize_finish_position,
     normalize_surface_race_type_layout_going,
@@ -148,6 +150,7 @@ def _compute_input_sha_for_record(record: HorseRaceRecord | RaceEvent) -> str:
         )
     return compute_input_sha256(
         distance_text=record.distance_text,
+        **event_distance_unit_inputs(record),
         surface=record.surface,
         racecourse=record.racecourse,
         eligibility_text=record.eligibility_text,
@@ -269,11 +272,7 @@ def _compute_event_normalized(record: RaceEvent) -> tuple[dict[str, Any], str]:
 
     input_sha = _compute_input_sha_for_record(record)
 
-    distance = normalize_distance(
-        record.distance_text,
-        source_language=source_language or None,
-        source_region=source_region or None,
-    )
+    distance = normalize_event_distance(record)
     surface = normalize_surface_race_type_layout_going(
         record.surface,
         source_language=source_language or None,
