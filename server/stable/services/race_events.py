@@ -6825,6 +6825,17 @@ def save_data_candidate(
 
 def _set_unlocked_event_fields(event: RaceEvent, payload: dict) -> list[str]:
     updated_fields: list[str] = []
+    # 单位提示属于提供赛程的来源。替换原值后不能继续沿用旧来源的单位。
+    refs = event.source_refs if isinstance(event.source_refs, dict) else {}
+    units = refs.get('field_units')
+    if ('distance_text' in payload and str(payload['distance_text']) != event.distance_text
+            and not _locked(event, 'distance_text') and not _locked(event, RaceEventModule.BASIC)
+            and isinstance(units, dict) and 'distance_text' in units):
+        if _locked(event, 'source_refs'):
+            payload = {k: v for k, v in payload.items() if k != 'distance_text'}
+        elif 'source_refs' not in payload:
+            payload = {**payload, 'source_refs': {**refs, 'field_units': {
+                k: v for k, v in units.items() if k != 'distance_text'}}}
     for field in BASIC_EVENT_FIELDS:
         if field not in payload or _locked(event, field) or _locked(event, RaceEventModule.BASIC):
             continue
@@ -7024,7 +7035,7 @@ def apply_race_event_normalization(event: RaceEvent) -> None:
     # --- Distance ---
     try:
         distance_result = normalize_event_distance(event)
-        if distance_result.meters is not None or distance_result.reason.reason_code == 'ambiguous_unit':
+        if distance_result.meters is not None or distance_result.status == 'unknown':
             event.distance_meters_normalized = distance_result.meters
         event.distance_precision = distance_result.precision.value
         input_parts["distance_text"] = event.distance_text
@@ -7102,6 +7113,7 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
     summary: dict[str, Any] = {"module": module, "updated_fields": [], "created_count": 0}
     with transaction.atomic():
         if module == RaceEventModule.BASIC:
+            event = RaceEvent.objects.select_for_update().get(pk=event.pk)
             updated_fields = _set_unlocked_event_fields(event, payload)
             if updated_fields:
                 event.save(update_fields=[*updated_fields, "updated_at"])

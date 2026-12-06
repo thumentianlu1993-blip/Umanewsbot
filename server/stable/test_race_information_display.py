@@ -271,8 +271,13 @@ class EditionDisplayFormatTests(SimpleTestCase):
         def distance(raw, units=''):
             return event_fields(dict(country_region='united_kingdom', distance_text=raw,
                 source_refs={'field_units': {'distance_text': units}}))['distance']
-        self.assertEqual(distance('1m3f219y').text, distance('1mi 3f 219y').text)
-        self.assertEqual(distance('0m7f0y').text, distance('7f').text)
+        meta = {'external_race_id': 'rac_123', 'local_date': '2026-09-01', 'source_sha256': 'a' * 64,
+                'source_url': 'https://api.theracingapi.com/v1/results/rac_123', 'distance_text': '1m3f219y'}
+        e = {'country_region': 'united_kingdom', 'distance_text': '1m3f219y', 'local_date': '2026-09-01',
+             'source_refs': {'uk_race_metadata': meta, 'uk_target_v1': {'external_race_id': 'rac_123'}}}
+        self.assertEqual(event_fields(e)['distance'].text, distance('1mi 3f 219y').text)
+        self.assertEqual(event_fields({**e, 'local_date': '2026-09-02'})['distance'].state, 'unknown')
+        self.assertEqual(distance('0m7f0y', 'mile').text, distance('7f').text)
         for raw in ('1m', '2m 1f', '3m 1/2f', '2m 41/2f', '2m 1f+', 'AWT', '9'):
             self.assertNotEqual(distance(raw).state, 'normalized')
         self.assertNotEqual(distance('1m 3f', 'meter').state, 'normalized')
@@ -343,3 +348,32 @@ class EditionDisplayFormatTests(SimpleTestCase):
                          {'source_refs': {**e['source_refs'], 'sex': ''}},
                          {'source_refs': {**e['source_refs'], 'primary': ''}}):
             self.assertNotEqual(event_fields({**e, **override})['eligibility'].state, 'normalized')
+
+    def test_reviewed_backfill_precision_and_source_bound_inputs(self):
+        from decimal import Decimal
+        from stable.services.race_field_normalization import normalize_event_distance
+        from stable.services.race_information_display import event_fields
+        def dist(raw, hint):
+            return normalize_event_distance(RaceEvent(country_region='united_states', distance_text=raw,
+                source_refs={'field_units': {'distance_text': hint}}))
+        self.assertEqual(Decimal(str(dist(6.1, 'furlong').meters)), Decimal('1227.125'))
+        self.assertEqual(dist('About 9', 'furlong').precision, 'approximate_conversion')
+        self.assertEqual(dist('1 1/16', 'mile').meters, 1709.928)
+        self.assertEqual(dist('0', 'furlong').reason.reason_code, 'invalid_distance')
+        self.assertNotEqual(event_fields({'country_region':'united_kingdom', 'distance_text':'100m 20y'})['distance'].state, 'normalized')
+
+    def test_distance_replacement_expires_inherited_unit(self):
+        from stable.services.race_events import _set_unlocked_event_fields
+        event = RaceEvent(country_region='united_states', distance_text='9',
+                          source_refs={'field_units': {'distance_text': 'furlong', 'carried_weight': 'lb'}})
+        fields = _set_unlocked_event_fields(event, {'distance_text': 1.25})
+        self.assertIn('source_refs', fields)
+        self.assertEqual(event.source_refs['field_units'], {'carried_weight': 'lb'})
+
+    def test_toba_digest_distinguishes_original_division(self):
+        from stable.services.race_information_display import event_eligibility_field
+        def field(division):
+            return event_eligibility_field(dict(year=2026,country_region='united_states',
+                eligibility_text='3U f '+division,source_refs=dict(source_kind='toba_american_graded_stakes_2026',
+                primary='https://toba.org/graded-stakes/2026-races/',age='3U',sex='f',division=division)))
+        self.assertNotEqual(field('3UP F/M R T M').input_sha256, field('3UP F/M R D').input_sha256)

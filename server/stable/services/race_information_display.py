@@ -108,6 +108,19 @@ def source_context(obj):
     raw = _distance_syntax_text(unicodedata.normalize('NFKC', str(value(obj, 'distance_text') or '')).strip())
     profile = catalog_profile if re.fullmatch(r'\d+(?:\.\d+)?\s*m', raw, re.I) else ''
     distance_unit = units.get('distance_text', '') if isinstance(units.get('distance_text'), str) else ''
+    if not distance_unit and value(obj, 'country_region') == 'united_kingdom':
+        uk = refs.get('uk_race_metadata')
+        if isinstance(uk, dict):
+            race_id = uk.get('external_race_id')
+            target = refs.get('uk_target_v1')
+            if (isinstance(target, dict) and isinstance(race_id, str) and re.fullmatch(r'rac_\d+', race_id)
+                    and target.get('external_race_id') == race_id
+                    and uk.get('source_url') == f'https://api.theracingapi.com/v1/results/{race_id}'
+                    and uk.get('local_date') == str(value(obj, 'local_date'))
+                    and uk.get('distance_text') == value(obj, 'distance_text')
+                    and re.fullmatch(r'\d+m(?:\d+f)?\d+y', raw)
+                    and re.fullmatch(r'[a-f0-9]{64}', str(uk.get('source_sha256', '')))):
+                distance_unit = 'mile'
     france_basic = refs.get('france_basic_v1', {})
     if value(obj,'country_region')=='france' and isinstance(france_basic,dict) and france_basic.get('version')==1:
         basic_fields=france_basic.get('fields', {})
@@ -275,8 +288,11 @@ def event_eligibility_field(obj):
                 prefix += ' F/M' if age == '3U' else ' F'
             if (raw == ' '.join(filter(None, (age, sex, division)))
                     and re.fullmatch(re.escape(prefix) + r' (?:[DT]|(?:T )?SPR|R [DT](?: [LM])?)', division)):
-                return parse_display_eligibility(age[0] + 'yo' + ('+' if age == '3U' else '')
-                                                 + (' fillies and mares' if sex else ''))
+                parsed = parse_display_eligibility(age[0] + 'yo' + ('+' if age == '3U' else '')
+                                                   + (' fillies and mares' if sex else ''))
+                return display_field(raw, parsed.text, min_age=parsed.min_age, max_age=parsed.max_age,
+                                     age_open_ended=parsed.age_open_ended, context={'source': refs['primary'],
+                                     'age': age, 'sex': sex, 'division': division})
     return parse_display_eligibility(raw)
 
 

@@ -858,8 +858,9 @@ def normalize_distance(
 
 def event_distance_unit_inputs(event):
     """这些来源单位与地区也参与赛事批处理清单的漂移检查。"""
+    cleaned = _distance_numeric_syntax(event.distance_text)
     if (event.country_region not in {'united_states', 'united_kingdom'}
-            or not re.fullmatch(r'\d+(?:\.\d+)?', (event.distance_text or '').strip())):
+            or not re.fullmatch(_APPROX_PREFIX + '?' + _NUMBER, cleaned, re.I)):
         return {}
     from .race_information_display import source_context
     return {'distance_region': event.country_region, 'distance_unit': source_context(event)['distance_unit']}
@@ -868,16 +869,19 @@ def event_distance_unit_inputs(event):
 def normalize_event_distance(event):
     """英美目录的无单位赛程需取字段单位；不能沿用隐式公制的旧规则。"""
     ctx = event_distance_unit_inputs(event)
-    raw = (event.distance_text or '').strip()
+    raw = str(event.distance_text if event.distance_text is not None else '').strip()
     if not ctx:
         return normalize_distance(raw)
     parsed = parse_display_distance(raw, unit_hint=ctx['distance_unit'], context=ctx)
     if parsed.meters is None:
         return DistanceNormalization(None, DistancePrecision.UNKNOWN, '', raw, raw, 'unknown',
-                                     _make_reason('unknown', 'ambiguous_unit'), RACE_FIELD_NORMALIZATION_VERSION)
+                                     _make_reason('unknown', parsed.reason_code), RACE_FIELD_NORMALIZATION_VERSION)
     precision = (DistancePrecision.OFFICIAL_METRIC if parsed.source_unit in {'meter', 'kilometer'}
                  else DistancePrecision.EXACT_CONVERSION)
-    return DistanceNormalization(float(parsed.meters), precision, parsed.source_unit, raw, raw, 'normalized',
+    if parsed.approximate:
+        precision = DistancePrecision.APPROXIMATE_CONVERSION
+    meters = parsed.meters.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+    return DistanceNormalization(float(meters), precision, parsed.source_unit, raw, raw, 'normalized',
                                  _make_reason('normalized', REASON_CODE_NORMALIZED), RACE_FIELD_NORMALIZATION_VERSION)
 
 
@@ -1269,7 +1273,7 @@ def normalize_context(
     )
 
 # 严格展示合同独立于 v1 写入合同；以下函数不查库，也不读取开关。
-from decimal import Decimal, localcontext
+from decimal import Decimal, localcontext, ROUND_HALF_UP
 from fractions import Fraction
 import json
 
@@ -1386,6 +1390,18 @@ def _spelled_imperial_distance(text):
     return amount + ' ' + match[4]
 
 
+_APPROX_PREFIX = r'(?:约|約|about\s+|approximately\s+|abt\.?\s+|approx\.?\s*)'
+
+
+def _distance_numeric_syntax(raw):
+    # NFKC 把 1½ 变成 11/2，不能把它当十一分之二或5.5；先在原串中展开。
+    original = str(raw if raw is not None else '')
+    fractions = {'½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8'}
+    for symbol, value in fractions.items():
+        original = re.sub(rf'(?<=\d){symbol}', ' ' + value, original).replace(symbol, value)
+    return _distance_syntax_text(_display_text(original).replace('⁄', '/'))
+
+
 def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, context=None):
     """m/裸数字只有显式来源单位证据才能解析；不按地区、数字大小猜。"""
     ctx = {**(context or {}), 'unit_hint': unit_hint, 'official_metric': official_metric_meters}
@@ -1394,14 +1410,9 @@ def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, co
         return _missing(raw, ctx)
     if len(text) > 512:
         return _unresolved(raw, 'input_too_long', context=ctx)
-    # NFKC 把 1½ 变成 11/2，不能把它当十一分之二或5.5；先在原串中展开。
-    original = str(raw)
-    fractions = {'½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8'}
-    for symbol, value in fractions.items():
-        original = re.sub(rf'(?<=\d){symbol}', ' ' + value, original).replace(symbol, value)
-    text = _distance_syntax_text(_display_text(original).replace('⁄', '/'))
-    approximate = bool(re.match(r'^(?:约|約|about\s+|abt\.?\s+|approx\.?\s*)', text, re.I))
-    text = re.sub(r'^(?:约|約|about\s+|abt\.?\s+|approx\.?\s*)', '', text, flags=re.I).strip()
+    text = _distance_numeric_syntax(raw)
+    approximate = bool(re.match(_APPROX_PREFIX, text, re.I))
+    text = re.sub(_APPROX_PREFIX, '', text, count=1, flags=re.I).strip()
     text = _spelled_imperial_distance(text)
     annotation = re.search(r'\(约(\d+)米\)$', text)
     rounded_annotation = int(annotation.group(1)) if annotation else None
@@ -1411,10 +1422,6 @@ def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, co
     hint = _UNIT_ALIASES.get(hint_text, hint_text)
     if hint == 'm':
         hint = 'meter'
-    # 精确至码的英国赛程明确使用英里。目录中的半浪刻度可能仅是公布的概数。
-    if (not hint and ctx.get('region') == 'united_kingdom'
-            and re.fullmatch(r'\d+m(?:\s*\d+f)?\s*\d+y(?:ds?)?', text, re.I)):
-        hint = 'mile'
     if re.fullmatch(_NUMBER, text):
         if hint not in _METERS:
             return _unresolved(raw, 'ambiguous_unit', context=ctx)
