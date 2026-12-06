@@ -1956,6 +1956,27 @@
     ],
     "docs/changes/us-race-automation/ci-scope-equibase-339.json": [
       "us_source_collection"
+    ],
+    "server/stable/testing_public_probe/versioned.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/test_public_probe_template_versions.py": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/evidence-contract.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/display-delta.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/manifest.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/envelope.json": [
+      "public_probe_template_adapter"
+    ],
+    "server/stable/fixtures/public_probe_template_v7/contract.json": [
+      "public_probe_template_adapter"
     ]
   },
   "symbols": {
