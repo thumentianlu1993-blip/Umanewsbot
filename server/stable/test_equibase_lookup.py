@@ -79,7 +79,10 @@ class EquibaseLookupTests(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertNotIn("Location", response)
         budget = RaceLiveHostBudget.objects.get(host="www.equibase.com")
-        self.assertGreater(budget.next_allowed_at, timezone.now() + timedelta(days=6, hours=23))
+        self.assertEqual(budget.min_interval_ms, 3_600_000)
+        remaining = budget.next_allowed_at - timezone.now()
+        self.assertGreater(remaining, timedelta(minutes=59))
+        self.assertLessEqual(remaining, timedelta(hours=1))
         RaceLiveHostBudget.objects.filter(pk=budget.pk).update(
             next_allowed_at=timezone.now() - timedelta(seconds=1)
         )
@@ -87,6 +90,22 @@ class EquibaseLookupTests(TestCase):
             self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 6}).status_code,
             303,
         )
+
+    def test_weekly_budget_uses_last_lookup_as_start_of_hour(self):
+        week = timedelta(days=7)
+        for elapsed, status in ((timedelta(minutes=30), 429), (timedelta(hours=1), 303)):
+            with self.subTest(elapsed=elapsed):
+                last_lookup = timezone.now() - elapsed
+                budget, _ = RaceLiveHostBudget.objects.update_or_create(
+                    host="www.equibase.com",
+                    defaults={"min_interval_ms": 604_800_000, "next_allowed_at": last_lookup + week},
+                )
+                response = self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 8})
+                self.assertEqual(response.status_code, status)
+                budget.refresh_from_db()
+                self.assertEqual(budget.min_interval_ms, 3_600_000)
+                if status == 429:
+                    self.assertEqual(budget.next_allowed_at, last_lookup + timedelta(hours=1))
 
     def test_ineligible_and_invalid_requests_never_reserve(self):
         for payload in ({"track": "CD", "race_number": 8}, {"track": "KEE", "race_number": 0}):

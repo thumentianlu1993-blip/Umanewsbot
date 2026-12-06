@@ -19,7 +19,8 @@ from stable.services.us_venues import VENUES
 
 
 HOST = "www.equibase.com"
-INTERVAL = timedelta(days=7)
+INTERVAL = timedelta(hours=1)
+LEGACY_WEEKLY_INTERVAL_MS = 604_800_000
 
 
 def official_chart_url(day, track, number):
@@ -182,7 +183,8 @@ def reserve_chart(*, record, track, race_number, user):
     floor_ms = int(INTERVAL.total_seconds() * 1000)
     budgets = RaceLiveHostBudget.objects.select_for_update()
     budget, _ = budgets.get_or_create(host=HOST, defaults={"min_interval_ms": floor_ms})
-    if budget.min_interval_ms < floor_ms:
+    # 旧版七天预算按上次预约时刻换算；其他更严格的主机限制继续生效。
+    if budget.min_interval_ms < floor_ms or budget.min_interval_ms == LEGACY_WEEKLY_INTERVAL_MS:
         if budget.next_allowed_at:
             budget.next_allowed_at += INTERVAL - timedelta(milliseconds=budget.min_interval_ms)
         budget.min_interval_ms = floor_ms
