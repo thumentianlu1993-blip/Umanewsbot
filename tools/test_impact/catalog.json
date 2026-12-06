@@ -3524,6 +3524,7 @@
     "stable.test_historical_race_detail_direct_urls": "django",
     "stable.test_historical_race_detail_distance_metadata": "django",
     "stable.test_historical_race_detail_http_budget": "django",
+    "stable.test_historical_candidate_positions": "django",
     "stable.test_historical_race_detail_import_packager": "django",
     "stable.test_historical_race_detail_import_primitives": "django",
     "stable.test_historical_race_detail_import_receipt": "django",
