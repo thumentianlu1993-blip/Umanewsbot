@@ -25,6 +25,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from stable import models
+from stable.services.historical_candidate_positions import NONFINISH
 
 
 SELECTOR_VERSION = "scheduled-race-result-review-v1"
@@ -414,14 +415,14 @@ def plan_reviewed_event_write(
     if authority not in {"official", "human_reviewed_reference"}:
         raise ReviewBundleDrift("approval_authority_invalid")
     official = authority == "official"
-    rows = [
-        {
+    rows = []
+    for row in result_rows:
+        position = None if row.get("running_status") in NONFINISH else row["finish_position"]
+        rows.append({
             **deepcopy(row),
-            "reported_finish_position": row["finish_position"],
-            "official_finish_position": row.get("finish_position") if official else None,
-        }
-        for row in result_rows
-    ]
+            "reported_finish_position": position,
+            "official_finish_position": position if official else None,
+        })
     return {
         "public_label": "官方赛果" if official else "已人工审核赛果",
         "create_official_receipt": official,
@@ -632,14 +633,18 @@ def reviewed_positions_match(rows, payload):
     if payload.get("operation") == "repair_status_only":
         return _projection_positions(rows) == payload.get("projection_positions")
     official = payload["authority"] == "official"
-    return all(
-        row.official_finish_position == (row.finish_position if official else None)
-        and (row.reported_finish_position == row.finish_position
-             or (official and row.reported_finish_position is None
-                 and not payload.get("reported_position_contract")
-                 and not (row.source_refs or {}).get("review_position_contract")))
-        for row in rows
-    )
+    for row in rows:
+        position = None if row.running_status in NONFINISH else row.finish_position
+        if row.official_finish_position != (position if official else None):
+            return False
+        if row.reported_finish_position == position:
+            continue
+        legacy_official = (official and row.reported_finish_position is None
+                           and not payload.get("reported_position_contract")
+                           and not (row.source_refs or {}).get("review_position_contract"))
+        if not legacy_official:
+            return False
+    return True
 
 
 def apply_reviewed_event_payloads(

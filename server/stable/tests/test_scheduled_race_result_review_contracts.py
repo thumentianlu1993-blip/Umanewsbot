@@ -341,6 +341,21 @@ class ScheduledRaceResultReviewPureContractTests(SimpleTestCase):
         )
 
 
+    def test_reviewed_nonfinishers_keep_their_storage_order_without_a_rank(self):
+        service = _scheduled_service(self)
+        for authority in ("official", "human_reviewed_reference"):
+            with self.subTest(authority=authority):
+                plan = service.plan_reviewed_event_write(
+                    authority=authority,
+                    source_authority=authority,
+                    result_rows=[{"finish_position": 2, "running_status": "fell"}],
+                )
+                row, = plan["result_rows"]
+                self.assertEqual(row["finish_position"], 2)
+                self.assertIsNone(row["reported_finish_position"])
+                self.assertIsNone(row["official_finish_position"])
+
+
 class ScheduledRaceResultReviewDatabaseContractTests(TestCase):
     maxDiff = None
 

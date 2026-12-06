@@ -164,7 +164,7 @@ def _applied_rows_match(results, payload, manifest_sha256):
             None if row.running_status == "fell" else row.finish_position
         ):
             return False
-        if row.source_refs != {
+        expected_refs = {
             "bundle_sha256": manifest_sha256,
             "source_authority": "third_party_high_access",
             "approval_authority": "human_reviewed_reference",
@@ -172,7 +172,10 @@ def _applied_rows_match(results, payload, manifest_sha256):
             RECOVERY_KEY: manifest_sha256,
             "review_method": "codex_source_and_full_runner_verification",
             "evidence": payload["proofs"],
-        }:
+        }
+        if "review_position_contract" in row.source_refs:
+            expected_refs["review_position_contract"] = 1
+        if row.source_refs != expected_refs:
             return False
         for field in (
             "jockey_name",
