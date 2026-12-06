@@ -74,5 +74,86 @@
     "at": "2026-12-06T09:46:02.997530+00:00",
     "race": "River City Stakes",
     "outcome": "challenge_no_result"
+  },
+  "current_gap_lookup": {
+    "checked_on": "2026-12-06",
+    "production_readonly_snapshot_at": "2026-12-06T09:58:31.806968+00:00",
+    "production_writes": 0,
+    "equibase_host_requests": 1,
+    "main_site_probe": {
+      "url": "https://www.equibase.com/static/chart/2024/usa/kee/20240420-usa-kee-8-d.standard.pdf",
+      "method": "GET",
+      "requests": 1,
+      "retries": 0,
+      "redirects": false,
+      "at": "2026-12-06T09:59:00.682562+00:00",
+      "http": 200,
+      "content_type": "text/html; charset=UTF-8",
+      "size": 5871,
+      "sha256": "8b2b0f0aaea106ff7e31466c86485e818a77126732f25dbbfefed67bfb8ea2bd",
+      "pdf": false,
+      "title": "Pardon Our Interruption",
+      "outcome": "challenge_no_result"
+    },
+    "verified_sources": [
+      {
+        "historical_target_id": 73701,
+        "resolution_before": "source_unavailable",
+        "event_id": null,
+        "local_date": "2024-04-20",
+        "course": "Keeneland",
+        "race_number": 8,
+        "race": "VisitLEX Elkhorn Stakes",
+        "publisher": "America’s Best Racing",
+        "source_credit": "Powered by: Equibase (all results panel)",
+        "source_url": "https://www.americasbestracing.net/races/2024-visitlex-elkhorn-s",
+        "independent_source_url": "https://www.keeneland.com/media/news/silver-knott-gb-wins-visitlex-elkhorn-kingsbarns-takes-ben-ali",
+        "checked_against_track_report": [
+          "finish_order",
+          "winning_time"
+        ],
+        "finish_order": [
+          "Silver Knott (GB)",
+          "Missed the Cut",
+          "Bold Act (IRE)",
+          "King Curlin",
+          "Highland Chief (IRE)",
+          "Lucky Curlin",
+          "Wentru",
+          "Dynadrive",
+          "The Grey Wizard (IRE)"
+        ],
+        "scratches": [
+          "Foreign Relations",
+          "Winning Spirit (GER)"
+        ],
+        "winning_time": "2:27.37"
+      },
+      {
+        "historical_target_id": 70606,
+        "resolution_before": "pending",
+        "event_id": null,
+        "local_date": "2017-05-06",
+        "course": "Churchill Downs",
+        "race_number": 12,
+        "race": "Kentucky Derby",
+        "publisher": "Kentucky Derby",
+        "source_credit": "Copyright 2017 Equibase Company LLC.",
+        "directory": "https://www.kentuckyderby.com/media-guide-info/",
+        "source_url": "https://www.kentuckyderby.com/wp-content/uploads/sites/2/2023/10/Kentucky-Derby-2017-Always-Dreaming.pdf",
+        "pdf_sha256": "13fb9f1f7b1a7521c5453d7a253155ffae0ffef04f3c75ec0086538c566144b7",
+        "starter_count": 20,
+        "completed_count": 19,
+        "pulled_up": [
+          "Thunder Snow (IRE)"
+        ],
+        "podium": [
+          "Always Dreaming",
+          "Lookin At Lee",
+          "Battle of Midway"
+        ],
+        "winning_time": "2:03.59"
+      }
+    ]
   }
 }

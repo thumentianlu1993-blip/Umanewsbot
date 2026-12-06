@@ -2,6 +2,8 @@
 
 已登记 Equibase 单场赛果来源，使用条件为网站始终免费。12 月 6 日一次查询 River City Stakes，返回访问保护页，未取得该场 Equibase 结果。另以留存的四份 Churchill Downs 单场 PDF 和 TOBA 快照核对赛事身份、出赛数和冠军，合计 55 匹次。生产采集、调度及发布链路未在本次变动。详见[逐场证据](changes/us-race-automation/equibase-result-evidence.json)。
 
+同日以生产历史目录的真实缺口补验：目标 73701 的 Elkhorn Stakes 从 America’s Best Racing 的 Equibase 署名赛果表取到九个完赛名次和两匹退赛，名次与赛场赛报一致。目标 70606 的 2017 Kentucky Derby 从主办方目录取到 Equibase 原版 PDF。两场均未回写生产。复用步骤见[美国赛果查询入口](race_calendar_source_registry.md#美国已赛场次缺赛果时的-equibase-查询入口)。
+
 ## 2026-11-23：采集失败分类与留存（开发中，未发布）
 
 本会话已实现正式采集、赛前检查和来源发现的失败诊断：等待与故障分开计数、私有响应原件有界去重、分类退避及重复内容标记。身份、完整名单、权限和正式发布门禁保留。

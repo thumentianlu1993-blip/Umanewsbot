@@ -95,6 +95,14 @@
 | 赛历公布节奏 | 前一年末 TOBA 年表 | |
 | TRA 路线 | 北美全量属 regional add-on（未购） | 主用既有源；standing policy 已有 united_states TRA 路线 |
 
+### 美国已赛场次缺赛果时的 Equibase 查询入口
+
+先用 Umanews 的赛事记录或历史目录目标固定年份、当地日期、赛场和场次。排除取消场次、分场父页和已有正式赛果的重复记录。网站持续免费及极低频有限查询的约定适用。
+
+- **有 America’s Best Racing 赛事页的比赛**：在[赛事目录](https://www.americasbestracing.net/races)或搜索引擎按年份和正式赛名定位详情页（可用 `site:americasbestracing.net/races 年份 英文赛名`）。查看当届 **all results**、退赛栏和该表的 Equibase 署名，核对赛场、日期、场次和实际参赛数。仅有历届冠军或前三名时保留完整赛果缺口。[Elkhorn 实例](https://www.americasbestracing.net/races/2024-visitlex-elkhorn-s)
+- **肯塔基德比历史赛果**：从[主办方资料目录](https://www.kentuckyderby.com/media-guide-info/)按年份选单场 chart。核对 PDF 页首日期、赛场、场次和赛名，并核对文末 Equibase 署名。保留未完赛和退赛的区别。[2017 年官方原表](https://www.kentuckyderby.com/wp-content/uploads/sites/2/2023/10/Kentucky-Derby-2017-Always-Dreaming.pdf)
+- 两种入口都应记录实际提供页面的站点及数据署名。本轮对 Equibase 主站的单场标准 PDF 发出一次请求，返回 HTTP 200 的访问保护页。此响应计为零条赛果。两种已验证的发布入口各有覆盖范围，本次未启用自动轮询。[缺口与逐场核验](changes/us-race-automation/equibase-result-evidence.json)
+
 ## 澳洲（赛季 8 月 1 日-次年 7 月 31 日）
 
 | 用途 | 来源 | URL / 说明 |
