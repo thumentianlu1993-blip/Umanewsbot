@@ -2,6 +2,8 @@
   "schema_version": 1,
   "docs": [
     "docs/*.md",
+    "docs/changes/stayers-historical-results-20261206/affected_races.csv",
+    "docs/changes/stayers-historical-results-20261206/scope_670.csv",
     "docs/**/*.md",
     "README.md",
     "AGENTS.md",
@@ -1004,6 +1006,10 @@
     "deploy/docker/start-race-priority-worker.sh"
   ],
   "paths": {
+    "server/stable/services/historical_candidate_positions.py": [
+      "module:stable.test_historical_candidate_positions",
+      "module:stable.test_race_information_display_pages"
+    ],
     "docs/changes/next-version-capabilities/lanes/C/U01-offline-cases.json": [
       "module:stable.test_race_information_display_pages",
       "module:stable.test_race_information_display",
