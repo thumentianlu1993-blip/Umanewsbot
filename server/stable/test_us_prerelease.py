@@ -403,6 +403,27 @@ class USPrereleaseRegressionTests(TestCase):
         return dict(candidate_key='river',provider='toba',venue=venue,local_date='2026-11-07',
             race_name=name,source_race_id=number,grade='G3')
 
+    def test_equibase_pending_use_in_source_policy(self):
+        from stable.services.us_prerelease_collection import prerelease_url_allowed
+
+        prior, _ = self.collect([self.target()], now='2026-12-05T15:59:59+00:00')
+        hosts = ['equibase.com', '*.equibase.com']
+        self.assertEqual(prior['source_policy'], {
+            'excluded': hosts, 'excluded_only_information': 'unavailable_for_project',
+        })
+
+        report, _ = self.collect([self.target()], now='2026-12-05T16:00:00+00:00')
+        policy = report['source_policy']
+        self.assertEqual(policy['excluded'], [])
+        self.assertEqual(policy['pending_use'], hosts)
+        self.assertEqual(policy['pending_only_information'], 'open_gap')
+        for url in (
+            'https://equibase.com/',
+            'https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=10&TID=GP',
+            'https://tvg.equibase.com/static/entry/RaceCardIndexDMR080126USA-EQB.html',
+        ):
+            self.assertFalse(prerelease_url_allowed(url))
+
     def test_single_future_target_reads_current_directory_not_redirecting_date_url(self):
         from datetime import date
         from stable.services.us_prerelease_collection import collect_prerace
