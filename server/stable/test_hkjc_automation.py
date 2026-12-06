@@ -294,6 +294,18 @@ class HKJCBlankWithdrawalTests(SimpleTestCase):
     def parse(self, page=None):
         return parse_hkjc_observation(page if page is not None else str(self.soup), url=self.url, route=route(), now=self.now)
 
+    def test_dh_suffix_preserves_both_seconds_and_fourth_place(self):
+        rows = self.result.select("tr")
+        for row in rows[2:4]:
+            row.find_all("td", recursive=False)[0].string = "2 DH"
+        roster = self.parse()["roster"]
+        self.assertEqual([(row["reported_finish_position"], row["status"])
+                          for row in roster[1:4]],
+                         [(2, "dead_heat"), (2, "dead_heat"), (4, "finished")])
+        rows[3].find_all("td", recursive=False)[0].string = "2 doubtful"
+        with self.assertRaisesMessage(ValueError, "hkjc_status_unknown"):
+            self.parse()
+
     def test_real_cup_blank_placing_uses_same_horse_official_withdrawal(self):
         import hashlib, json
         provenance = json.loads((ROOT / 'result-blank-withdrawn.provenance.json').read_text())

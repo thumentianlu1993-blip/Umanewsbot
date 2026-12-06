@@ -12,6 +12,7 @@ from stable.services.scheduled_race_result_review import (
     apply_reviewed_event_payloads,
     compute_reviewed_row_digest,
     compute_event_baseline,
+    reviewed_positions_match,
     verify_bundle,
 )
 
@@ -90,16 +91,7 @@ class Command(BaseCommand):
                     )
                     == expected["reviewed_row_digest"]
                 )
-                if expected["authority"] == "official":
-                    ok = ok and all(
-                        row.official_finish_position == row.finish_position
-                        for row in event.results.all()
-                    )
-                else:
-                    ok = ok and all(
-                        row.official_finish_position is None
-                        for row in event.results.all()
-                    )
+                ok = ok and reviewed_positions_match(list(event.results.all()), expected)
                 events.append({"event_id": event_id, "verified": ok})
             if not all(item["verified"] for item in events):
                 raise CommandError(json.dumps({"status": "blocked", "events": events}))

@@ -1469,7 +1469,8 @@ def parse_hkjc_observation(page, *, url, route, now):
     rows = []
     for r in parsed["results"]:
         raw = r["finish_position"]
-        pos = int(raw) if str(raw).isdigit() else None
+        place = re.fullmatch(r"([1-9][0-9]*)(?:\s+DH)?", str(raw), re.IGNORECASE)
+        pos = int(place[1]) if place else None
         status = (
             "finished"
             if pos
@@ -1526,6 +1527,8 @@ def parse_hkjc_observation(page, *, url, route, now):
             > 1
         ):
             row["status"] = "dead_heat"
+        elif str(row["raw_status"]).upper().endswith("DH"):
+            raise ValueError("hkjc_dead_heat_partner_missing")
     value = dict(
         provider=route.provider,
         region=route.region,

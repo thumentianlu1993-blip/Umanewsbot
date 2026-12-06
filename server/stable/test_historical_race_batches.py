@@ -874,7 +874,7 @@ class HistoricalRaceImporterTests(HistoricalRaceBatchTests):
         }
 
     def test_complete_results_derive_runners_and_preserve_dead_heat_positions(self):
-        target = self._ready_target()
+        target = self._target(self._series(RacingRegion.JAPAN, "jra-importer"), 1984)
         identity = target_identity(target)
         term_count_before = TermEntry.objects.count()
         horse_count_before = HorseProfile.objects.count()
@@ -883,7 +883,7 @@ class HistoricalRaceImporterTests(HistoricalRaceBatchTests):
             target_id=target.pk,
             expected_target_sha256=identity["target_sha256"],
             inventory_artifact_sha256="a" * 64,
-            source_name="official_fixture",
+            source_name="jra_official_result_page",
             source_url="https://official.test/result",
             modules={"results": self._results()},
         )

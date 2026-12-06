@@ -6867,20 +6867,22 @@ def _replace_runners(event: RaceEvent, items: Iterable[dict]) -> int:
     return len(persisted)
 
 
-def _replace_results(event: RaceEvent, items: Iterable[dict]) -> int:
+def _replace_results(event: RaceEvent, items: Iterable[dict], *, source_name: str = "") -> int:
+    from stable.services.historical_candidate_positions import historical_result_positions
+
     if _locked(event, RaceEventModule.RESULTS):
         return 0
-    event.results.all().delete()
+    items = [item for item in items if item.get("finish_position") and item.get("horse_name")]
+    positions = historical_result_positions(items, source_name)
     created = []
-    for item in items:
-        if not item.get("finish_position") or not item.get("horse_name"):
-            continue
+    for item, position in zip(items, positions):
         raw_payload = sanitize_structured_row_evidence(item)
         created.append(
             RaceEventResult(
                 event=event,
                 finish_position=int(item["finish_position"]),
-                official_finish_position=int(item.get("official_finish_position") or item["finish_position"]),
+                official_finish_position=position["official_finish_position"],
+                reported_finish_position=position["reported_finish_position"],
                 horse_number=str(item.get("horse_number") or ""),
                 horse_name=_clean_race_horse_name(item.get("horse_name")),
                 jockey_name=str(item.get("jockey_name") or ""),
@@ -6891,13 +6893,15 @@ def _replace_results(event: RaceEvent, items: Iterable[dict]) -> int:
                 popularity=str(item.get("popularity") or ""),
                 barrier=str(item.get("barrier") or ""),
                 carried_weight=str(item.get("carried_weight") or ""),
-                running_status=str(item.get("running_status") or ""),
+                running_status=position["running_status"],
                 is_confirmed=bool(item.get("is_confirmed", True)),
-                source_refs=item.get("source_refs") or {},
+                source_refs=position["source_refs"],
                 raw_payload=raw_payload,
             )
         )
-    RaceEventResult.objects.bulk_create(created)
+    with transaction.atomic():
+        event.results.all().delete()
+        RaceEventResult.objects.bulk_create(created)
     return len(created)
 
 
@@ -7102,6 +7106,24 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
     module = candidate.module
     summary: dict[str, Any] = {"module": module, "updated_fields": [], "created_count": 0}
     with transaction.atomic():
+        if module in {RaceEventModule.RUNNERS, RaceEventModule.RESULTS}:
+            controls = RaceEventProjectionControl.objects.filter(event_id=event.pk)
+            # 与实时写入共用 control -> event。外层历史导入可能已持有 event，
+            # 遇到竞争立即退出，避免在持有 event 的事务中等待 control。
+            control = controls.select_for_update(nowait=True).first()
+            event = RaceEvent.objects.select_for_update().get(pk=event.pk)
+            if control is None and controls.exists():
+                raise ValueError("candidate_projection_changed")
+            candidate = RaceEventDataCandidate.objects.select_for_update().get(pk=candidate.pk, event=event)
+            if candidate.module != module or candidate.status != RaceEventCandidateStatus.PENDING:
+                raise ValueError("candidate_no_longer_pending")
+            payload = candidate.candidate_payload or {}
+            if control and (control.write_owner != "unmanaged" or control.current_result_revision_id):
+                raise ValueError("candidate_projection_managed")
+            if module == RaceEventModule.RESULTS and event.results.exists():
+                raise ValueError("existing_results_require_reconciliation")
+            if module == RaceEventModule.RUNNERS and event.runners.filter(horse_p0_sources__isnull=False).exists():
+                raise ValueError("linked_runners_require_reconciliation")
         if module == RaceEventModule.BASIC:
             updated_fields = _set_unlocked_event_fields(event, payload)
             if updated_fields:
@@ -7111,7 +7133,7 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
         elif module == RaceEventModule.RUNNERS:
             summary["created_count"] = _replace_runners(event, _candidate_items(payload))
         elif module == RaceEventModule.RESULTS:
-            summary["created_count"] = _replace_results(event, _candidate_items(payload))
+            summary["created_count"] = _replace_results(event, _candidate_items(payload), source_name=candidate.source_name)
         elif module == RaceEventModule.HISTORY_WINNERS:
             summary["created_count"] = _replace_history_winners(event, _candidate_items(payload))
         elif module == RaceEventModule.NEWS_LINKS:

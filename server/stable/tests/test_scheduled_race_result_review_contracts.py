@@ -341,6 +341,21 @@ class ScheduledRaceResultReviewPureContractTests(SimpleTestCase):
         )
 
 
+    def test_reviewed_nonfinishers_keep_their_storage_order_without_a_rank(self):
+        service = _scheduled_service(self)
+        for authority in ("official", "human_reviewed_reference"):
+            with self.subTest(authority=authority):
+                plan = service.plan_reviewed_event_write(
+                    authority=authority,
+                    source_authority=authority,
+                    result_rows=[{"finish_position": 2, "running_status": "fell"}],
+                )
+                row, = plan["result_rows"]
+                self.assertEqual(row["finish_position"], 2)
+                self.assertIsNone(row["reported_finish_position"])
+                self.assertIsNone(row["official_finish_position"])
+
+
 class ScheduledRaceResultReviewDatabaseContractTests(TestCase):
     maxDiff = None
 
@@ -370,6 +385,29 @@ class ScheduledRaceResultReviewDatabaseContractTests(TestCase):
                 "sporting_life": f"race-{slug}",
             },
         )
+
+    def test_status_only_preserves_ties_nonfinishers_and_row_identity(self):
+        service = _scheduled_service(self)
+        e = self._event("status-only-tie", race_datetime=NOW - timedelta(hours=3))
+        e.result_confirmed_at = NOW - timedelta(hours=1)
+        e.save(update_fields=["result_confirmed_at"])
+        for i, (reported, status) in enumerate([(1, "dead_heat"), (1, "dead_heat"), (None, "fell")], 1):
+            e.results.create(finish_position=i, horse_name=f"Horse {i}", horse_number=str(i),
+                             reported_finish_position=reported, running_status=status, is_confirmed=True)
+        before = list(e.results.order_by("pk").values())
+        candidate, blocker = service._candidate_from_database({"event_id": e.pk, "result_state": "status_repair_required"})
+        self.assertIsNone(blocker)
+        candidate["baseline_sha256"] = service.compute_event_baseline(e)
+        payload = service.build_review_payload(candidate_events=[candidate])["events"]
+        def apply():
+            return service.apply_reviewed_event_payloads(bundle_sha256=BUNDLE_SHA, approved_event_ids=[e.pk],
+                reviewer="test reviewer", event_payloads=payload, confirmed_at=NOW)["events"][0]["status"]
+        self.assertEqual(apply(), "applied")
+        self.assertEqual(list(e.results.order_by("pk").values()), before)
+        self.assertEqual(apply(), "already_applied")
+        e.results.filter(finish_position=2).update(reported_finish_position=2)
+        self.assertFalse(service.reviewed_positions_match(list(e.results.all()), payload[0]))
+        self.assertEqual(apply(), "blocked")
 
     def test_selector_includes_72h_boundary_pending_and_status_repair(self):
         service = _scheduled_service(self)
@@ -560,6 +598,7 @@ class ScheduledRaceResultReviewDatabaseContractTests(TestCase):
         first_result = models.RaceEventResult.objects.get(event=first)
         self.assertEqual(first.status, models.RaceEventStatus.FINISHED)
         self.assertTrue(first_result.is_confirmed)
+        self.assertEqual(first_result.reported_finish_position, 1)
         self.assertIsNone(first_result.official_finish_position)
         self.assertEqual(
             first_result.source_refs["approval_authority"],

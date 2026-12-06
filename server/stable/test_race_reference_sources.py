@@ -723,6 +723,17 @@ class RaceReferenceSourceIdentityTests(SimpleTestCase):
             "1",
         )
 
+    def test_hrn_horse_heading_remains_distinct_from_its_sire(self):
+        from bs4 import BeautifulSoup
+        from stable.race_reference_parsers.horse_racing_nation import _horse_name
+
+        for sire in ["Persian King (IRE)", '<a href="/horse/sire">Persian King</a>']:
+            with self.subTest(sire=sire):
+                cell = BeautifulSoup(
+                    f"<td><h4>Cankoura (FR)</h4><p>{sire}</p></td>", "html.parser"
+                ).td
+                self.assertEqual(_horse_name(cell), ("Cankoura", "Cankoura (FR)", ""))
+
     def test_hrn_result_country_suffix_matches_entry_and_keeps_finish_position(self):
         parser = importlib.import_module(
             "stable.race_reference_parsers.horse_racing_nation"

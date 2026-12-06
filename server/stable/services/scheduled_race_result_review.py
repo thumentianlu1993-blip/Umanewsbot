@@ -25,6 +25,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from stable import models
+from stable.services.historical_candidate_positions import NONFINISH
 
 
 SELECTOR_VERSION = "scheduled-race-result-review-v1"
@@ -336,6 +337,7 @@ def build_review_payload(*, candidate_events: list[dict[str, Any]]) -> dict[str,
     events = []
     for candidate in sorted(candidate_events, key=lambda row: int(row["event_id"])):
         event = deepcopy(candidate)
+        event["reported_position_contract"] = 1
         event["authority"] = event.pop(
             "approval_authority", event.get("authority", "")
         )
@@ -413,13 +415,14 @@ def plan_reviewed_event_write(
     if authority not in {"official", "human_reviewed_reference"}:
         raise ReviewBundleDrift("approval_authority_invalid")
     official = authority == "official"
-    rows = [
-        {
+    rows = []
+    for row in result_rows:
+        position = None if row.get("running_status") in NONFINISH else row["finish_position"]
+        rows.append({
             **deepcopy(row),
-            "official_finish_position": row.get("finish_position") if official else None,
-        }
-        for row in result_rows
-    ]
+            "reported_finish_position": position,
+            "official_finish_position": position if official else None,
+        })
     return {
         "public_label": "官方赛果" if official else "已人工审核赛果",
         "create_official_receipt": official,
@@ -517,6 +520,8 @@ def compute_event_baseline(
             "results": [
                 {
                     "finish_position": row.finish_position,
+                    **({"reported_finish_position": row.reported_finish_position}
+                       if row.reported_finish_position is not None else {}),
                     "official_finish_position": row.official_finish_position,
                     "horse_number": row.horse_number,
                     "horse_name": row.horse_name,
@@ -614,6 +619,34 @@ def select_due_targets(
     return {"targets": targets, "selector_sha256": _sha256(selector_basis)}
 
 
+def _projection_positions(rows):
+    return [
+        [r.pk, r.reported_finish_position, r.official_finish_position]
+        for r in sorted(rows, key=lambda r: (r.finish_position, r.pk))
+    ]
+
+
+def reviewed_positions_match(rows, payload):
+    """同一审核收据的重放与只读校验共用字段合同。"""
+    if not rows or not all(row.is_confirmed for row in rows):
+        return False
+    if payload.get("operation") == "repair_status_only":
+        return _projection_positions(rows) == payload.get("projection_positions")
+    official = payload["authority"] == "official"
+    for row in rows:
+        position = None if row.running_status in NONFINISH else row.finish_position
+        if row.official_finish_position != (position if official else None):
+            return False
+        if row.reported_finish_position == position:
+            continue
+        legacy_official = (official and row.reported_finish_position is None
+                           and not payload.get("reported_position_contract")
+                           and not (row.source_refs or {}).get("review_position_contract"))
+        if not legacy_official:
+            return False
+    return True
+
+
 def apply_reviewed_event_payloads(
     *,
     bundle_sha256: str,
@@ -665,20 +698,10 @@ def apply_reviewed_event_payloads(
                             for row in locked_results
                         ]
                     )
-                    authority_matches = (
-                        all(
-                            row.official_finish_position == row.finish_position
-                            for row in locked_results
-                        )
-                        if existing.authority == "official"
-                        else all(
-                            row.official_finish_position is None
-                            for row in locked_results
-                        )
-                    )
                     if (
                         current_digest != payload["reviewed_row_digest"]
-                        or not authority_matches
+                        or existing.authority != payload["authority"]
+                        or not reviewed_positions_match(locked_results, payload)
                         or event.status != models.RaceEventStatus.FINISHED
                         or event.result_confirmed_at is None
                     ):
@@ -694,27 +717,44 @@ def apply_reviewed_event_payloads(
                     source_authority=payload["source_authority"],
                     result_rows=payload["results"],
                 )
-                event.results.filter(pk__in=[row.pk for row in locked_results]).delete()
-                for row in plan["result_rows"]:
-                    models.RaceEventResult.objects.create(
-                        event=event,
-                        finish_position=int(row["finish_position"]),
-                        official_finish_position=row["official_finish_position"],
-                        horse_number=str(row.get("horse_number") or ""),
-                        horse_name=str(row.get("horse_name") or ""),
-                        running_status=str(row.get("running_status") or ""),
-                        is_confirmed=True,
-                        source_refs={
-                            "bundle_sha256": bundle_sha256,
-                            "source_authority": plan["source_authority"],
-                            "approval_authority": payload["authority"],
-                            "public_label": plan["public_label"],
-                        },
-                    )
+                if payload.get("operation") == "repair_status_only":
+                    stored_digest = compute_reviewed_row_digest([
+                        {"finish_position": r.finish_position, "horse_number": r.horse_number,
+                         "horse_name": r.horse_name, "running_status": r.running_status}
+                        for r in locked_results
+                    ])
+                    if stored_digest != payload["reviewed_row_digest"] or stored_digest != compute_reviewed_row_digest(payload["results"]):
+                        raise ReviewBundleDrift("existing_projection_rows_drift")
+                    if (_result_state(event)[0] != "status_repair_required"
+                            or not reviewed_positions_match(locked_results, payload)):
+                        raise ReviewBundleDrift("existing_projection_drift")
+                else:
+                    if _result_state(event)[0] == "status_repair_required":
+                        raise ReviewBundleDrift("status_repair_requires_projection_snapshot")
+                    event.results.filter(pk__in=[row.pk for row in locked_results]).delete()
+                    for row in plan["result_rows"]:
+                        models.RaceEventResult.objects.create(
+                            event=event,
+                            finish_position=int(row["finish_position"]),
+                            reported_finish_position=row["reported_finish_position"],
+                            official_finish_position=row["official_finish_position"],
+                            horse_number=str(row.get("horse_number") or ""),
+                            horse_name=str(row.get("horse_name") or ""),
+                            running_status=str(row.get("running_status") or ""),
+                            is_confirmed=True,
+                            source_refs={
+                                "bundle_sha256": bundle_sha256,
+                                "source_authority": plan["source_authority"],
+                                "approval_authority": payload["authority"],
+                                "public_label": plan["public_label"],
+                                "review_position_contract": 1,
+                            },
+                        )
                 if fault_hook:
                     fault_hook(event_id=event_id, stage="after_results")
                 event.status = models.RaceEventStatus.FINISHED
-                event.result_confirmed_at = confirmed_at
+                if payload.get("operation") != "repair_status_only":
+                    event.result_confirmed_at = confirmed_at
                 event.save(update_fields=("status", "result_confirmed_at", "updated_at"))
                 models.RaceResultReviewApproval.objects.create(
                     bundle_sha256=bundle_sha256,
@@ -948,6 +988,8 @@ def _candidate_from_database(
         return (
             {
                 "event_id": event.pk,
+                "operation": "repair_status_only",
+                "projection_positions": _projection_positions(event.results.all()),
                 "event_name": event.chinese_name or event.original_name,
                 "race_datetime": event.race_datetime.isoformat()
                 if event.race_datetime
