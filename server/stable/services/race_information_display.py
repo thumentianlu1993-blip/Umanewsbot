@@ -298,6 +298,16 @@ def _edition_proof(obj, field):
         'united_states': r'https://www\.equibase\.com/yearbook/Result\.cfm\?cy=USA&de=[A-Z]&rd='+day+r'&rn=\d+&tk=[A-Z0-9]+',
         'france': r'https://www\.france-galop\.com/fr/course/detail/'+day[:4]+r'/[A-Z]/[A-Za-z0-9%=_-]+',
     }
+    if (region == 'united_kingdom' and field == 'eligibility_text'
+            and source == f'https://media.britishhorseracing.com/bha/Publications/Pattern_Listed_Books/British_Flat_Pattern_Listed_{day[:4]}.pdf'):
+        catalogue = refs.get('uk_catalogue_v1') or {}
+        target = refs.get('uk_target_v1') or {}
+        if (proof.get('physical_page') and catalogue.get('physical_page') == proof['physical_page']
+                and catalogue.get('source_url') == source and catalogue.get('source_sha256') == proof['sha256']
+                and catalogue.get('name') and proof.get('catalogue_name') == catalogue['name']
+                and target.get('reviewed_date') == day):
+            return proof
+        return {}
     if region == 'hong_kong':
         def card_key(url):
             if not isinstance(url, str) or not re.fullmatch(r'https://racing\.hkjc\.com/(?:en-us|zh-hk)/local/information/(?:archive/)?localresults\?[^#]+', url):
@@ -325,6 +335,16 @@ def _edition_proof(obj, field):
 
 def event_eligibility_field(obj):
     raw = value(obj, 'eligibility_text')
+    if value(obj, 'country_region') == 'united_kingdom':
+        proof = _edition_proof(obj, 'eligibility_text')
+        if proof.get('physical_page'):
+            entry = re.fullmatch(r'for (two|three) yrs old( and upwards)? (fillies(?: and mares)?|colts(?: and (?:fillies|geldings))?) only', str(proof.get('original', '')), re.I)
+            if entry:
+                age = {'two': 2, 'three': 3}[entry[1].lower()]
+                sex = {'fillies': '仅限雌马', 'fillies and mares': '仅限雌马', 'colts': '仅限未去势雄马',
+                       'colts and fillies': '仅限雄马和雌马（不含阉马）', 'colts and geldings': '仅限雄马和阉马'}[entry[3].lower()]
+                text = f'{age}岁' + ('及以上' if entry[2] else '') + ' · ' + sex
+                return display_field(raw, text, min_age=age, max_age=None if entry[2] else age, age_open_ended=bool(entry[2]))
     if value(obj, 'country_region') == 'japan':
         match = re.fullmatch(r'(\d{1,2})歳(?:牡・牝|牡馬・牝馬)', str(raw or '').strip())
         if match and 1 <= int(match[1]) <= 30:
@@ -374,6 +394,9 @@ def event_fields(obj):
     entry_proof = _edition_proof(obj, 'eligibility_text')
     if entry_proof.get('original') and fields['eligibility'].state == 'normalized':
         fields['entry_rules_original'] = display_field(entry_proof['original'], entry_proof['original'])
+        if entry_proof.get('physical_page') and entry_proof['source'].startswith('https://media.britishhorseracing.com/'):
+            pdf_url = entry_proof['source'] + '#page=' + str(entry_proof['physical_page'])
+            fields['entry_rules_document'] = display_field(pdf_url, pdf_url)
     refs = value(obj, 'source_refs', {}) or {}
     metadata = refs.get('us_race_metadata', {}) if isinstance(refs, dict) else {}
     fields['race_time'] = parse_display_time(metadata.get('winning_time', '') if value(obj,'country_region')=='united_states' else '')

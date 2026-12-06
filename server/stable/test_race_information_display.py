@@ -456,3 +456,17 @@ class EditionFactTests(SimpleTestCase):
         proof_field = base['source_refs']['edition_fields_v1']['course_layout_text']
         proof_field['source'] = proof_field['source'].replace('RaceNo=3', 'RaceNo=4')
         self.assertNotEqual(event_fields(base)['layout'].text, 'A跑道')
+
+    def test_bha_same_catalogue_code_can_mean_different_sex_restrictions(self):
+        from stable.services.race_information_display import event_fields
+        url = 'https://media.britishhorseracing.com/bha/Publications/Pattern_Listed_Books/British_Flat_Pattern_Listed_2026.pdf'
+        proof = dict(date='2026-09-12', slug='st-leger', value='3yo C', source=url, sha256='a' * 64,
+                     physical_page=137, catalogue_name='St Leger Stakes', original='for three yrs old colts and fillies only')
+        refs = {'uk_target_v1': {'reviewed_date': proof['date']}, 'uk_catalogue_v1': {
+            'name':'St Leger Stakes', 'source_url':url, 'physical_page':137, 'source_sha256': proof['sha256']},
+            'edition_fields_v1': {'eligibility_text':proof}}
+        event = dict(country_region='united_kingdom', local_date=proof['date'], slug=proof['slug'],
+                     eligibility_text='3yo C', source_refs=refs)
+        self.assertEqual(event_fields(event)['eligibility'].text, '3岁 · 仅限雄马和雌马（不含阉马）')
+        proof['physical_page'] += 1
+        self.assertNotEqual(event_fields(event)['eligibility'].state, 'normalized')
