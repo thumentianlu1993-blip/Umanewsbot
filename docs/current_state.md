@@ -1,3 +1,15 @@
+## 2026-12-06 美国赛事 Equibase 赛果有限补查
+
+已登记 Equibase 单场赛果来源，使用条件为网站始终免费。12 月 6 日一次查询 River City Stakes，返回访问保护页，未取得该场 Equibase 结果。另以留存的四份 Churchill Downs 单场 PDF 和 TOBA 快照核对赛事身份、出赛数和冠军，合计 55 匹次。生产采集、调度及发布链路未在本次变动。详见[逐场证据](changes/us-race-automation/equibase-result-evidence.json)。
+
+同日以生产历史目录的真实缺口补验：目标 73701 的 Elkhorn Stakes 从 America’s Best Racing 的 Equibase 署名赛果表取到九个完赛名次和两匹退赛，名次与赛场赛报一致。目标 70606 的 2017 Kentucky Derby 从主办方目录取到 Equibase 原版 PDF。两场均未回写生产。复用步骤见[美国赛果查询入口](race_calendar_source_registry.md#美国已赛场次缺赛果时的-equibase-查询入口)。
+
+随后在 Equibase 主站通过 Historical Charts 选择 Keeneland、2024 年 4 月、20 日及 Race 8，浏览器实际显示两页单场成绩单，核对九匹完赛顺序与冠军时间 2:27.37。此次仅核验一场。[主站成绩单](https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8)
+
+同日复用浏览器留存的官方 PDF，将 Elkhorn Stakes 写入生产历史目标 73701，关联草稿赛事 21035。独立读回核对了 9 个完赛名次、2 匹退赛、冠军用时 2:27.37 和官方成绩单链接。此次补录对 Equibase 的请求数为 0。[补录回执](changes/us-race-automation/equibase-result-evidence.json)
+
+后台补查入口已在 PR #339 实现，待发布。全站共用滚动 1 小时一次的外查额度。在本地 PostgreSQL 的并发测试中，同时提交的两个查询只有一个取得外查时隙；复用留存的 Elkhorn 成绩单通过后台表单离线返回，不消耗时隙。
+
 ## 2026-11-23：采集失败分类与留存（开发中，未发布）
 
 本会话已实现正式采集、赛前检查和来源发现的失败诊断：等待与故障分开计数、私有响应原件有界去重、分类退避及重复内容标记。身份、完整名单、权限和正式发布门禁保留。

@@ -275,6 +275,13 @@ def nsa_preview(store, target):
     return dict(kind='card',venue=target['venue'],data=value,source=_source(card),directory_source=_source(doc))
 
 
+def prerelease_source_policy(as_of):
+    equibase_hosts = ['equibase.com', '*.equibase.com']
+    if as_of.astimezone(ZoneInfo('Asia/Shanghai')).date() < date(2026, 12, 6):
+        return dict(excluded=equibase_hosts, excluded_only_information='unavailable_for_project')
+    return dict(excluded=[], pending_use=equibase_hosts, pending_only_information='open_gap')
+
+
 def collect_prerace(store, *, start, end, flat_report, target_keys=None):
     """已赛用完整最终名单；待赛保留已发布资料及尚未核实的覆盖缺口。"""
     from .us_flat_collection import SL_INDEX
@@ -462,7 +469,7 @@ def collect_prerace(store, *, start, end, flat_report, target_keys=None):
     schedules,schedule_checks=collect_schedules(store,future_targets,public_index=public_index) if future_targets else ({},[])
     for row in rows:row['schedule']=schedules.get(row['candidate_key'])
     return dict(targets=rows,documents=documents,checked_directories=directories,errors=errors,schedule_checks=schedule_checks,
-        source_policy=dict(excluded=['equibase.com','*.equibase.com'],excluded_only_information='unavailable_for_project'),
+        source_policy=prerelease_source_policy(store.now),
         counts=dict(targets=len(rows),nominations=sum(r['nomination_status']=='available' for r in rows),cards=sum(r['card_status']=='available' for r in rows),
             final_rosters=sum(r['card_status']=='final_roster_available' for r in rows),
             preliminary_lists=sum(r.get('preliminary_status')=='available' for r in rows),

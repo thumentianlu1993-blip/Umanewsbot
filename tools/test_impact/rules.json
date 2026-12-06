@@ -1941,6 +1941,21 @@
     ],
     "server/stable/management/commands/inspect_race_collection_failures.py": [
       "module:stable.test_race_collection_failures"
+    ],
+    "server/stable/admin_equibase.py": [
+      "us_source_collection"
+    ],
+    "server/stable/services/equibase_lookup.py": [
+      "us_source_collection"
+    ],
+    "server/stable/templates/admin/stable/equibase_lookup.html": [
+      "us_source_collection"
+    ],
+    "docs/changes/us-race-automation/equibase-result-evidence.json": [
+      "us_source_collection"
+    ],
+    "docs/changes/us-race-automation/ci-scope-equibase-339.json": [
+      "us_source_collection"
     ]
   },
   "symbols": {
@@ -2197,6 +2212,7 @@
     "docs/changes/race-monitor-gaps-20261122/ci-scope.json",
     "docs/changes/race-monitor-gaps-20261122/remaining-ci-scope.json",
     "docs/changes/hkjc-blank-withdrawal-20261122/ci-scope.json",
-    "docs/changes/race-collection-failures-20261123/ci-scope.json"
+    "docs/changes/race-collection-failures-20261123/ci-scope.json",
+    "docs/changes/us-race-automation/ci-scope-equibase-339.json"
   ]
 }

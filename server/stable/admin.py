@@ -11,6 +11,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
+from .admin_equibase import EquibaseLookupAdminMixin
 from .forms import NewsArticleAdminForm, NewsImageAdminForm, NewsSourceForm, PushArticleForm
 from .models import (
     ArticleRaceLink,
@@ -1161,7 +1162,7 @@ class RaceSeriesRelationAdmin(HistoricalInventoryReadOnlyAdmin):
 
 
 @admin.register(HistoricalRaceEventTarget)
-class HistoricalRaceEventTargetAdmin(HistoricalInventoryReadOnlyAdmin):
+class HistoricalRaceEventTargetAdmin(EquibaseLookupAdminMixin, HistoricalInventoryReadOnlyAdmin):
     change_list_template = "admin/stable/historical_race_event_target/change_list.html"
     list_display = (
         "year",
@@ -1212,7 +1213,7 @@ class HistoricalRaceEventTargetAdmin(HistoricalInventoryReadOnlyAdmin):
 
 
 @admin.register(RaceEvent)
-class RaceEventAdmin(admin.ModelAdmin):
+class RaceEventAdmin(EquibaseLookupAdminMixin, admin.ModelAdmin):
     change_list_template = "admin/stable/race_event_change_list.html"
 
     def get_urls(self):
