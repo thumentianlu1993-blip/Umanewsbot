@@ -577,7 +577,7 @@ def publication_authority(*, binding, enrollment):
     )
 
 
-def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None):
+def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None, equibase_claim=None):
     """从受审旧卡或来源身份开始；seed和结果都重新核验当前页，事务外取数。"""
     from stable.services.race_source_identity import seed_evidence, seed_receipt
 
@@ -590,8 +590,27 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
     independent_card = None
     if route.provider == 'us_racing':
         from .us_race_source import fetch_us_observation
-        value = fetch_us_observation(event=event, route=route, now=now,
-            fetcher=fetcher or fetch_source_page, kind=kind)
+        try:
+            value = fetch_us_observation(event=event, route=route, now=now,
+                fetcher=fetcher or fetch_source_page, kind=kind)
+        except (ValueError, OSError) as exc:
+            from .equibase_lookup import fallback_observation
+            # 单场缺报或主来源不可用；冲突、权限与容量错误继续由原任务处理。
+            from .race_collection_failures import category, safe_code
+            missing = category(str(exc)) in {"not_published", "incomplete", "network", "access"} or str(exc) in {
+                "jra_http_404", "us_independent_runner_count_missing", "us_nsa_entries_missing",
+                "us_nsa_expected_result_missing",
+            }
+            if not (equibase_claim and kind == "result" and missing):
+                raise
+            try:
+                value = fallback_observation(event, route, source, equibase_claim, getattr(exc, "us_catalogue_target", None))
+            except ValueError as fallback_error:
+                # 等待备用来源的冷却期间，主来源继续使用原有轮询周期。
+                exc.equibase_reason = safe_code(str(fallback_error))
+                raise exc from fallback_error
+            if value is None:
+                raise
         chain = [value['canonical_url']]
     elif route.provider == "the_racing_api":
         value = fetch_tra_observation(
@@ -973,6 +992,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 route=route,
                 now=now,
                 fetcher=fetcher,
+                equibase_claim=(claim if fetcher is None and archive_receipt is None
+                                and set(claim.data_kinds) == {"result"} else None),
                 kind="result" if "result" in claim.data_kinds else "racecard",
             )
         from stable.services.race_source_identity import resolve_observation
@@ -1005,6 +1026,9 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
         )
         if route.provider == 'us_racing' and value.get('us_race_metadata'):
             provenance['us_race_metadata'] = value['us_race_metadata']
+            if value.get('result_source') == 'equibase':
+                provenance['result_source'] = 'equibase'
+                provenance['source_url'] = value['acquisition_url']
         if route.provider=='the_racing_api' and route.region=='united_kingdom' and value.get('uk_race_metadata'):
             provenance['uk_race_metadata']=value['uk_race_metadata']
         if archive_receipt is not None:
@@ -1037,7 +1061,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 payload['france_basic_sha256'] = basic_sha(france_basic)
             recorded = record_race_result_observation(
                 source_identity_id=binding.source_identity_id,
-                observed_at=now,
+                observed_at=aware(value["fetched_at"]) if value.get("result_source") == "equibase" else now,
                 source_updated_at=None,
                 parser_version=route.parser_version,
                 raw_sha256=value["raw_sha256"],
@@ -1215,6 +1239,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             reason_code=reason,
             retry_at=getattr(exc, "retry_after", None),
             parser_version=route.parser_version,
+            equibase_reason=getattr(exc, "equibase_reason", ""),
         )
         return {"processed": False, "reason": reason, "claim_action": decision.action,
                 **({"identity_reason": identity_reason} if identity_reason else {})}

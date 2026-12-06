@@ -119,21 +119,37 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
         raise ValueError('us_event_target_missing')
     store=ObservationStore(route=route,now=now,fetcher=fetcher)
     day=date.fromisoformat(binding['local_date'])
+    current_target = {}
     if binding['provider']=='nsa':
         report=collect_nsa(store,start=day,end=day)
+        from .us_prerelease_collection import NSA_CODES
+        if any(str(row.get('race_number')) == str(binding.get('race_number'))
+               and row.get('local_date') == binding['local_date']
+               and NSA_CODES.get(row.get('venue'), row.get('venue')) == binding['venue']
+               and row['candidate_key'] != binding['candidate_key'] for row in report['results']):
+            raise ValueError('us_nsa_occurrence_identity_conflict')
         results=[r for r in report['results'] if r['candidate_key']==binding['candidate_key']]
     else:
-        report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
-            programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None)
+        try:
+            report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
+                programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
+                on_single_target=current_target.update)
+        except (ValueError, OSError) as exc:
+            exc.us_catalogue_target = current_target
+            raise
         results=report['results']
     if len(results)!=1:
-        reasons={x.get('reason','') for x in report.get('errors',[])}
+        errors = report.get('errors', [])
+        if binding['provider'] == 'nsa':
+            errors = [e for e in errors if not e.get('candidate_key') or e['candidate_key'] == binding['candidate_key']]
+        reasons={x.get('reason','') for x in errors}
         reason = next(iter(reasons)) if len(reasons) == 1 else 'us_result_unavailable'
         if not reasons:
             reason = 'not_published' if not results else 'us_result_ambiguous'
         if not re.fullmatch(r'[a-z0-9_-]{1,64}', reason):
             reason = 'us_result_unavailable'
         error = ValueError(reason)
+        error.us_catalogue_target = current_target
         if reason == 'not_published':
             # Re-poll a missing directory entry at the US cadence, not every minute.
             error.retry_after = now + timedelta(minutes=5)

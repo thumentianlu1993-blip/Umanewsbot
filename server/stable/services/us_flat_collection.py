@@ -183,7 +183,7 @@ def archived_program_entries(identity, *, urls, read):
     return matches[0]
 
 
-def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None):
+def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None, on_single_target=None):
     if not isinstance(start, date) or not isinstance(end, date) or not start <= end or (end-start).days > 366:
         raise ValueError('us_date_window')
     program_sources = program_sources or {}
@@ -223,6 +223,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                         local_date=row['local_date'], reason='us_calendar_source_conflict'))
     if target_keys is not None:
         targets = [t for t in targets if t['candidate_key'] in target_keys]
+    if on_single_target and len(targets) == 1 and targets[0]['candidate_key'] not in blocked_keys:
+        on_single_target(targets[0])
     directory, _ = read_parse(DRF_INDEX, drf_directory)
     used = set()
     for target in targets:

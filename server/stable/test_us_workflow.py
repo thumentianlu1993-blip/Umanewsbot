@@ -54,6 +54,216 @@ class USWorkflowTests(TestCase):
         result=run_multisource_claim(claim=claims[0],now=NOW,fetcher=self.fetch)
         self.assertTrue(result['processed'],result)
 
+    def test_primary_result_during_equibase_cooldown(self):
+        from datetime import timedelta
+        models.RaceLiveHostBudget.objects.create(host="www.equibase.com", min_interval_ms=1800000,
+            next_allowed_at=NOW + timedelta(minutes=30))
+        with patch("stable.services.equibase_lookup.fallback_observation",
+                   side_effect=AssertionError("primary already published")):
+            value = fetch_bound_observation(event=self.event, route=self.route, now=NOW,
+                fetcher=self.fetch, equibase_claim=object())
+        self.assertEqual(value["result_phase"], "official")
+        self.assertFalse(models.OperationLog.objects.filter(action_type="equibase_chart_lookup").exists())
+
+    def _chart_claim(self, *, winner="Example Bay", count="2", revoked=False, archive_hours=None, stale_catalogue=False):
+        self.enterContext(override_settings(RACE_DATA_SYNC_US_EQUIBASE_RESULTS_ENABLED=True))
+        from copy import deepcopy
+        from unittest.mock import MagicMock
+        payload = deepcopy(self.policy.payload)
+        payload['routes'][0]['allowed_hosts'].append('www.equibase.com')
+        payload['routes'][0]['allowed_path_prefixes'].append('/static/chart/')
+        policy = parse_multisource_policy(payload, now=NOW)
+        self.event.race_datetime = datetime(2026,11,7,20,tzinfo=timezone.utc)
+        self.event.save(update_fields=['race_datetime'])
+        from bs4 import BeautifulSoup
+        from stable.services.us_racing_sources import parse_toba_calendar
+        annual_url = self.target['toba']['source_url']
+        page = BeautifulSoup(self.docs[annual_url], 'html.parser')
+        tr, = [tr for tr in page.select('tbody tr') if 'river city' in tr.get_text().casefold()]
+        cells = tr.find_all('td', recursive=False)
+        cells[9].string, cells[11].string = count, winner
+        self.docs[annual_url] = page.encode()
+        bound, = [t for t in parse_toba_calendar(self.docs[annual_url], url=annual_url)['items']
+                  if t['candidate_key'] == self.target['toba']['candidate_key']]
+        if stale_catalogue:
+            bound = {**bound, 'winner': '', 'field_size_raw': ''}
+        self.event.source_refs = {'us_target_v1': bound, 'us_race_metadata': {
+            'external_race_id': self.value['external_race_id'],
+            'going': 'firm', 'field_sources': {'going': {'url': annual_url, 'sha256': bound['raw_sha256']}}}}
+        self.event.save(update_fields=['source_refs'])
+        for number, name in [('1','Example Grey'),('2','Example Bay'),('3','Example Chestnut')]:
+            self.event.runners.create(horse_number=number,horse_name=name)
+        pdf = (FIXTURES/'equibase-synthetic.pdf').read_bytes()
+        http = MagicMock(status_code=200, headers={'Content-Type':'application/pdf'})
+        http.__enter__.return_value = http
+        http.iter_content.return_value = [pdf]
+        from tempfile import TemporaryDirectory
+        from stable.test_race_data_sync_providers import RaceDataTransportCapacityTests
+        capacity = dict(RaceDataTransportCapacityTests._overridden_settings)
+        directory = self.enterContext(TemporaryDirectory())
+        capacity['RACE_DATA_RAW_ARTIFACT_ROOTS'] = (directory,)
+        self.enterContext(override_settings(**capacity))
+        if archive_hours is not None:
+            import hashlib
+            from datetime import timedelta
+            from stable.services.equibase_lookup import official_chart_url
+            sha = hashlib.sha256(pdf).hexdigest()
+            folder = Path(directory) / 'equibase'
+            folder.mkdir()
+            (folder / (sha + '.pdf')).write_bytes(pdf)
+            self.event.source_refs['official_result_chart'] = {
+                'provider': 'equibase', 'url': official_chart_url(self.event.local_date, 'CD', 8),
+                'sha256': sha, 'fetched_at': (NOW - timedelta(hours=archive_hours)).isoformat()}
+            self.event.save(update_fields=['source_refs'])
+        from stable.services.us_flat_collection import DRF_INDEX, SL_INDEX
+        # 目录缺本场，日程仍未发布终报，驱动主源的真实缺报分支。
+        self.docs[DRF_INDEX] = self.docs[DRF_INDEX].replace(b'CD2026110708.pdf', b'CD2026110608.pdf')
+        day_url = SL_INDEX + str(self.event.local_date)
+        self.docs[day_url] = self.docs[day_url].replace(b'WEIGHEDIN', b'SCHEDULED')
+        def primary(url, **kwargs):
+            if revoked is True:
+                models.RaceEventLiveTracking.objects.filter(event=self.event).update(active_attempt_token='')
+            return self.fetch(url, **kwargs)
+        if revoked == 'before_send':
+            from stable.services.equibase_lookup import reserve_chart
+            def revoke_after_reservation(*args, **kwargs):
+                decision = reserve_chart(*args, **kwargs)
+                models.RaceEventLiveTracking.objects.filter(event=self.event).update(active_attempt_token='')
+                return decision
+            self.enterContext(patch('stable.services.equibase_lookup.reserve_chart', side_effect=revoke_after_reservation))
+        with patch('stable.services.race_data_source_adapters.load_multisource_policy',return_value=policy), patch(
+                'stable.services.race_data_source_adapters.fetch_source_page', new=primary), patch(
+                'stable.services.equibase_lookup.database_now',return_value=NOW), patch(
+                'requests.get',return_value=http) as request:
+            decision = attach_multisource_observation(self.value,policy=policy,now=NOW)
+            self.assertIn(decision.action,{'acquired','attached'},decision)
+            claim, = claim_multisource_events(event_ids=[self.event.pk],now=NOW)
+            result = run_multisource_claim(claim=claim,now=NOW)
+        return result, request, pdf, policy
+
+    def test_fresh_private_receipt_preserves_url_and_never_uses_transport(self):
+        result, request, _, _ = self._chart_claim(archive_hours=2)
+        self.assertTrue(result['processed'], result)
+        request.assert_not_called()
+        obs = models.RaceResultObservation.objects.get(field_provenance__result_source='equibase')
+        receipt = self.event.source_refs['official_result_chart']
+        self.assertEqual(obs.observed_at.isoformat(), receipt['fetched_at'])
+        self.assertEqual(obs.field_provenance['source_url'], receipt['url'])
+        evidence = obs.field_provenance['us_race_metadata']['field_sources']['winning_time']
+        self.assertEqual((evidence['url'], evidence['fetched_at']), (receipt['url'], receipt['fetched_at']))
+
+    def test_stale_private_receipt_allows_fresh_chart(self):
+        result, request, _, _ = self._chart_claim(archive_hours=48)
+        self.assertTrue(result['processed'], result)
+        request.assert_called_once()
+
+    def test_official_observation_already_retained_in_shadow_skips_chart(self):
+        from datetime import timedelta
+        from stable.services.equibase_lookup import chart_target
+        self.event.race_datetime = datetime(2026, 11, 7, 20, tzinfo=timezone.utc)
+        self.event.save(update_fields=['race_datetime'])
+        attach_multisource_observation(self.value, policy=self.policy, now=NOW)
+        with self.settings(RACE_DATA_SYNC_RESULT_PUBLIC_ENABLED=False):
+            claim, = claim_multisource_events(event_ids=[self.event.pk], now=NOW)
+            run_multisource_claim(claim=claim, now=NOW, fetcher=self.fetch)
+        self.assertTrue(models.RaceResultObservation.objects.filter(result_phase='official').exists())
+        self.assertFalse(self.event.results.exists())
+        self.assertIsNone(chart_target(self.event, NOW + timedelta(minutes=1), self.value['external_race_id']))
+
+    def test_rejected_official_observation_leaves_fallback_eligible(self):
+        from stable.services.equibase_lookup import chart_target
+        self.event.race_datetime = datetime(2026, 11, 7, 20, tzinfo=timezone.utc)
+        self.event.save(update_fields=['race_datetime'])
+        for index, row in enumerate(self.value['roster']):
+            self.event.runners.create(horse_number=row['number'], horse_name='Other Horse' if index == 0 else row['horse_name'])
+        attach_multisource_observation(self.value, policy=self.policy, now=NOW)
+        claim, = claim_multisource_events(event_ids=[self.event.pk], now=NOW)
+        result = run_multisource_claim(claim=claim, now=NOW, fetcher=self.fetch)
+        self.assertEqual(result['reason'], 'result_roster_incomplete')
+        self.assertTrue(models.RaceResultObservation.objects.filter(result_phase='official').exists())
+        self.assertEqual(chart_target(self.event, NOW, self.value['external_race_id']), ('CD', 8))
+
+    def test_changed_claim_never_reserves_or_downloads_chart(self):
+        _, request, _, _ = self._chart_claim(revoked=True)
+        request.assert_not_called()
+        self.assertFalse(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').exists())
+
+    def test_revocation_after_reservation_stops_outbound_get(self):
+        _, request, _, _ = self._chart_claim(revoked='before_send')
+        request.assert_not_called()
+
+    def test_conflicting_catalogue_winner_keeps_primary_retry_and_secondary_diagnostic(self):
+        result, request, _, _ = self._chart_claim(winner="Another Horse", stale_catalogue=True)
+        self.assertFalse(result['processed'])
+        self.assertEqual(result['reason'], 'not_published')
+        request.assert_called_once()
+        self.assertFalse(self.event.results.exists())
+        checkpoint = self.event.live_tracking.provider_checkpoints.get(data_kind='result')
+        self.assertEqual(checkpoint.failure_diagnostic['equibase']['reason'], 'equibase_catalogue_winner_mismatch')
+
+    def test_card_cannot_override_verified_catalogue_starter_count(self):
+        result, request, _, _ = self._chart_claim(count="6")
+        self.assertFalse(result['processed'])
+        request.assert_called_once()
+        self.assertFalse(self.event.results.exists())
+
+    def test_live_result_claim_gets_single_official_pdf_after_primary_gap(self):
+        result, request, pdf, policy = self._chart_claim()
+        self.assertTrue(result['processed'],result)
+        from stable.services.race_pre_race import _fetch_bounded_html
+        # 同一个快照可再次离线读取，额度和请求数都保持为 1。
+        url = request.call_args.args[0]
+        with patch("requests.get",side_effect=AssertionError("cache issued HTTP")):
+            cached = _fetch_bounded_html(url,now=NOW,provider="us_racing",region="united_states",
+                validator=lambda candidate:None,enabled=lambda:True,binary=True,pdf_only=True,
+                reserve_request=lambda host:self.fail("cache consumed cooldown"))
+        self.assertEqual(cached,pdf)
+        request.assert_called_once_with('https://www.equibase.com/static/chart/2026/usa/cd/20261107-usa-cd-8-d.standard.pdf',
+            timeout=(5,15),allow_redirects=False,stream=True)
+        self.assertEqual(self.event.results.get(reported_finish_position=1).horse_name,'Example Bay')
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs['us_race_metadata']['winning_time'],'1:40.20')
+        self.assertEqual(self.event.source_refs['us_race_metadata']['going'], 'firm')
+        self.assertIn('going', self.event.source_refs['us_race_metadata']['field_sources'])
+        self.assertEqual(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').count(),1)
+
+    def _late_primary(self, *, winning_time):
+        from copy import deepcopy
+        from datetime import timedelta
+        result, _, _, policy = self._chart_claim()
+        self.assertTrue(result['processed'], result)
+        original = models.RaceResultObservation.objects.get(field_provenance__result_source='equibase')
+        value = deepcopy(self.value)
+        value['roster'] = deepcopy(original.normalized_payload['participants'])
+        value['us_race_metadata']['winning_time'] = winning_time
+        value['roster'][0]['horse_name'] += ' (IRE)'
+        for row in value['roster']:
+            if row['reported_finish_position']:
+                row.update(barrier=row['number'], jockey_name='Verified Rider', carried_weight='122')
+        value.pop('roster_evidence', None)
+        later = NOW + timedelta(minutes=10)
+        with patch('django.utils.timezone.now', return_value=later), patch(
+                'stable.services.race_data_source_adapters.load_multisource_policy', return_value=policy), patch(
+                'stable.services.us_race_source.fetch_us_observation', return_value=value):
+            claim, = claim_multisource_events(event_ids=[self.event.pk], now=later, historical=True)
+            applied = run_multisource_claim(claim=claim, now=later, fetcher=self.fetch)
+        return applied, original
+
+    def test_late_primary_cannot_change_winning_time_while_filling_empty_fields(self):
+        applied, original = self._late_primary(winning_time='1:47.20')
+        self.assertFalse(applied['processed'])
+        self.assertEqual(applied['reason'], 'us_winning_time_conflict')
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs['us_race_metadata']['winning_time'], '1:40.20')
+        self.assertEqual(self.event.projection_control.current_result_revision.primary_observation_id, original.pk)
+
+    def test_primary_enriches_same_equibase_placings_without_a_correction_marker(self):
+        applied, original = self._late_primary(winning_time='1:40.20')
+        self.assertTrue(applied['processed'], applied)
+        revision = self.event.projection_control.current_result_revision
+        self.assertNotEqual(revision.primary_observation_id, original.pk)
+        self.assertEqual(revision.primary_observation.normalized_payload['participants'][0]['jockey_name'], 'Verified Rider')
+
     def test_no_prior_card_complete_final_roster_publishes_and_replays(self):
         from stable.services.race_information_display import row_fields
         self.assertFalse(self.event.runners.exists())
