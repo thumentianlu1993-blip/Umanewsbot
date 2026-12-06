@@ -22,6 +22,14 @@ def verify_application_source(plan, binding):
     verify_source_binding(plan, binding, Path('/source'))
     if Path('/app/.umanews-release-commit').read_text().strip() != plan['test_sha']:
         raise ValueError('application revision mismatch')
+    audit_name = 'docs/changes/repair-production-migration-history/production_audit.json'
+    audit = Path('/app') / audit_name
+    if not audit.is_file() or audit.resolve() != audit:
+        raise ValueError('missing regular application audit file')
+    body = audit.read_bytes()
+    blob = hashlib.sha1(b'blob '+str(len(body)).encode()+b'\0'+body).hexdigest()
+    if blob != binding['files'][audit_name]['blob']:
+        raise ValueError('application audit file differs from frozen Git blob')
     expected = {name.removeprefix('server/'): info for name, info in binding['files'].items() if name.startswith('server/')}
     actual = {str(p.relative_to('/app/server')) for p in Path('/app/server').rglob('*')
               if p.is_file() and 'runtime' != p.relative_to('/app/server').parts[0]}
@@ -59,7 +67,7 @@ def main():
         binding = json.loads(Path('/control/source-binding.json').read_text())
         verify_application_source(plan, binding)
         os.environ.clear()
-        os.environ.update(DJANGO_SETTINGS_MODULE='app.settings', DB_ENGINE='sqlite', SQLITE_PATH='/tmp/image-contract.sqlite3',
+        os.environ.update(DJANGO_SETTINGS_MODULE='app.settings', DB_ENGINE='sqlite', SQLITE_DB_PATH='/tmp/image-contract.sqlite3',
                           DOTENV_DISABLED='1', SECRET_KEY='synthetic-image-contract', IMPACT_APPLICATION_IMAGE_CONTRACT='true')
         import dotenv
         dotenv.load_dotenv = lambda *args, **kwargs: False
@@ -75,7 +83,7 @@ def main():
         report['expected_failures'] = [t.id() for t, _ in result.expectedFailures]
         report['unexpected_successes'] = [t.id() for t in result.unexpectedSuccesses]
         report.update(exit_code=int(not result.wasSuccessful()), lifecycle='complete',
-                      isolation={'uid': 10001, 'interfaces': ['lo'], 'docker_socket': 'absent'}, application_revision=plan['test_sha'])
+                      isolation={'uid': os.getuid(), 'gid': os.getgid(), 'interfaces': ['lo'], 'external_python': 'blocked', 'docker_socket': 'absent'}, application_revision=plan['test_sha'])
     except BaseException:
         report['errors'].append({'id': 'infrastructure', 'traceback': traceback.format_exc()})
     report['seconds'] = time.monotonic() - start

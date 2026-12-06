@@ -141,7 +141,7 @@ def main():
                 raise ValueError('collection/execution image mismatch')
             plan=original
         needs_application = any(b['profile'] == 'application-image' for b in plan['batches'])
-        if needs_application and not args.collect_only:
+        if needs_application:
             if args.batch:
                 application_id = plan.get('application_image_id')
                 if not application_id: raise ValueError('frozen application image required for batch replay')

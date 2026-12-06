@@ -39,10 +39,20 @@ def expected_image(plan, batch):
 
 
 def verify_special_report(plan, batch, report):
-    if batch['profile'] == 'root-django':
-        isolation = report.get('isolation', {})
-        validate_root_status(isolation.get('capabilities', {}), isolation.get('uid'), isolation.get('gid'))
-    elif batch['profile'] == 'application-image':
+    profile = batch['profile']
+    if profile not in SPECIAL.values():
+        return
+    expected = {'interfaces': ['lo'], 'docker_socket': 'absent', 'external_python': 'blocked'}
+    if profile == 'root-django':
+        expected.update(uid=0, gid=0, curl='blocked', nested_docker='daemon-blocked')
+    else:
+        expected.update(uid=10001, gid=10001)
+    isolation = report.get('isolation')
+    if not isinstance(isolation, dict) or any(isolation.get(k) != v for k, v in expected.items()):
+        raise ValueError('missing or incorrect special batch isolation evidence')
+    if profile == 'root-django':
+        validate_root_status(isolation.get('capabilities', {}), isolation['uid'], isolation['gid'])
+    else:
         if plan.get('application_image_id') == plan.get('image_id'):
             raise ValueError('application image cannot be dependency test image')
         if report.get('application_revision') != plan.get('test_sha'):

@@ -35,7 +35,28 @@ def verify_image_archive(path, expected_ids):
         manifest = json.loads(read('manifest.json', 4_000_000))
         if not isinstance(manifest, list) or len(manifest) != len(expected):
             raise ValueError('image archive does not contain exact expected images')
-        actual = ['sha256:'+hashlib.sha256(read(item['Config'], 10_000_000)).hexdigest() for item in manifest]
+        actual = []
+        validated_layers = {}
+        for item in manifest:
+            raw = read(item['Config'], 10_000_000)
+            actual.append('sha256:'+hashlib.sha256(raw).hexdigest())
+            layers = item.get('Layers')
+            diff_ids = json.loads(raw).get('rootfs', {}).get('diff_ids')
+            if not isinstance(layers, list) or not layers or not isinstance(diff_ids, list) or len(layers) != len(diff_ids):
+                raise ValueError('invalid archive layer inventory')
+            for name, diff_id in zip(layers, diff_ids):
+                if not isinstance(name, str) or name.startswith('/') or '..' in name.split('/') or name not in names:
+                    raise ValueError('missing/unsafe archive layer')
+                member = archive.getmember(name)
+                if not member.isfile() or member.size == 0 or not re.fullmatch(r'sha256:[0-9a-f]{64}', diff_id):
+                    raise ValueError('invalid archive layer')
+                if name not in validated_layers:
+                    with archive.extractfile(member) as stream:
+                        validated_layers[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+                blob = re.fullmatch(r'blobs/sha256/([0-9a-f]{64})', name)
+                expected_digest = blob[1] if blob else diff_id.removeprefix('sha256:')
+                if validated_layers[name] != expected_digest:
+                    raise ValueError('archive layer digest mismatch')
         if len(actual) != len(set(actual)) or set(actual) != expected:
             raise ValueError('image archive config identities mismatch')
     return actual

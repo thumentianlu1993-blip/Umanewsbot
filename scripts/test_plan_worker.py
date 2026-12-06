@@ -59,6 +59,7 @@ def isolation_probe(profile):
         raise ValueError('nested Docker unexpectedly available')
     evidence = {'interfaces':sorted(interfaces),'external_python':'blocked','curl':'blocked','nested_docker':'daemon-blocked', 'uid':os.getuid(), 'gid':os.getgid()}
     if profile == 'root-django':
+        evidence['docker_socket'] = 'absent'
         evidence['capabilities'] = {key: status[key].strip() for key in ('CapBnd', 'CapPrm', 'CapEff', 'CapInh', 'CapAmb', 'NoNewPrivs')}
     return evidence
 

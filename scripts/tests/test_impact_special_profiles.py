@@ -56,6 +56,10 @@ class SpecialIdentityTests(unittest.TestCase):
                       run_id='1', run_attempt='1', test_tree='c'*40, executed=[IMAGE_TEST],
                       exit_code=0, lifecycle='complete', failures=[], errors=[], skips=[],
                       unexpected_successes=[], expected_failures=[], image_id=image, actual_image_id=image, application_revision='e'*40)
+        with self.assertRaisesRegex(ValueError, 'isolation'):
+            verify_results(plan, [report])
+        report['isolation'] = {'uid': 10001, 'gid': 10001, 'interfaces': ['lo'],
+                               'external_python': 'blocked', 'docker_socket': 'absent'}
         self.assertEqual(verify_results(plan, [report])['status'], 'passed')
         for field in ['image_id', 'actual_image_id', 'application_revision']:
             for wrong in [None, plan['image_id'], 'sha256:'+'d'*64]:
@@ -107,21 +111,30 @@ class SpecialIdentityTests(unittest.TestCase):
         import tarfile
         import tempfile
         from scripts.verify_delivery_test_evidence import verify_image_archive
-        configs = [b'{"image":"dependency"}', b'{"image":"application"}']
+        layer = b'archive layer data'
+        layer_digest = 'sha256:'+hashlib.sha256(layer).hexdigest()
+        configs = [json.dumps({'image': tag, 'rootfs': {'diff_ids': [layer_digest]}}).encode()
+                   for tag in ('dependency', 'application')]
         ids = {'sha256:'+hashlib.sha256(c).hexdigest() for c in configs}
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'images.tar'
-            def archive(values):
+            def archive(values, include_layer=True):
                 with tarfile.open(path, 'w') as tar:
                     manifest = []
+                    if include_layer:
+                        member = tarfile.TarInfo('shared/layer.tar')
+                        member.size = len(layer)
+                        tar.addfile(member, io.BytesIO(layer))
                     for body in values:
                         name = hashlib.sha256(body).hexdigest()+'.json'
                         info = tarfile.TarInfo(name); info.size=len(body); tar.addfile(info, io.BytesIO(body))
-                        manifest.append({'Config': name, 'Layers': [], 'RepoTags': None})
+                        manifest.append({'Config': name, 'Layers': ['shared/layer.tar'], 'RepoTags': None})
                     body=json.dumps(manifest).encode(); info=tarfile.TarInfo('manifest.json'); info.size=len(body);tar.addfile(info, io.BytesIO(body))
             archive(configs)
             self.assertEqual(set(verify_image_archive(path, ids)), ids)
             # 无论daemon中是否已缓存应用镜像，归档内容缺少它必须直接拒绝。
+            archive(configs, include_layer=False)
+            with self.assertRaisesRegex(ValueError, 'layer'): verify_image_archive(path, ids)
             archive(configs[:1])
             with self.assertRaises(ValueError): verify_image_archive(path, ids)
             archive(configs + [b'{"unexpected":true}'])
