@@ -42,7 +42,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from django.db import models
@@ -858,9 +858,15 @@ def normalize_distance(
 
 def event_distance_unit_inputs(event):
     """这些来源单位与地区也参与赛事批处理清单的漂移检查。"""
+    refs = event.source_refs if isinstance(event.source_refs, dict) else {}
+    if refs.get('unverified_distance_value') == str(event.distance_text):
+        from .race_information_display import source_context
+        ctx = source_context(event)
+        return {'distance_region': event.country_region, 'distance_unit': ctx['distance_unit'],
+                'distance_unit_unverified': ctx['distance_unit_unverified']}
     cleaned = _distance_numeric_syntax(event.distance_text)
     if (event.country_region not in {'united_states', 'united_kingdom'}
-            or not re.fullmatch(_APPROX_PREFIX + '?' + _NUMBER, cleaned, re.I)):
+            or not re.fullmatch(_APPROX_PREFIX + r'?\s*' + _NUMBER, cleaned, re.I)):
         return {}
     from .race_information_display import source_context
     return {'distance_region': event.country_region, 'distance_unit': source_context(event)['distance_unit']}
@@ -871,7 +877,11 @@ def normalize_event_distance(event):
     ctx = event_distance_unit_inputs(event)
     raw = str(event.distance_text if event.distance_text is not None else '').strip()
     if not ctx:
-        return normalize_distance(raw)
+        result = normalize_distance(raw)
+        if result.meters is None:
+            return result
+        meters = Decimal(str(result.meters)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+        return replace(result, meters=float(meters))
     parsed = parse_display_distance(raw, unit_hint=ctx['distance_unit'], context=ctx)
     if parsed.meters is None:
         return DistanceNormalization(None, DistancePrecision.UNKNOWN, '', raw, raw, 'unknown',

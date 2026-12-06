@@ -107,6 +107,9 @@ def source_context(obj):
     from .race_field_normalization import _distance_syntax_text
     raw = _distance_syntax_text(unicodedata.normalize('NFKC', str(value(obj, 'distance_text') or '')).strip())
     profile = catalog_profile if re.fullmatch(r'\d+(?:\.\d+)?\s*m', raw, re.I) else ''
+    unit_unverified = refs.get('unverified_distance_value') == str(value(obj, 'distance_text'))
+    if unit_unverified:
+        profile = ''
     distance_unit = units.get('distance_text', '') if isinstance(units.get('distance_text'), str) else ''
     if not distance_unit and value(obj, 'country_region') == 'united_kingdom':
         uk = refs.get('uk_race_metadata')
@@ -139,6 +142,7 @@ def source_context(obj):
         'catalog_profile': catalog_profile,
         'grade_profile': _grade_source_profile(obj, refs),
         'distance_unit_conflict': conflict,
+        'distance_unit_unverified': unit_unverified and not distance_unit,
         'weight_unit': units.get('carried_weight', '') if isinstance(units.get('carried_weight'), str) else '',
         'odds_format': units.get('odds_value', '') if isinstance(units.get('odds_value'), str) else '',
         'margin_unit': units.get('margin', '') if isinstance(units.get('margin'), str) else '',

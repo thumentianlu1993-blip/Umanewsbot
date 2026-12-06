@@ -6825,17 +6825,7 @@ def save_data_candidate(
 
 def _set_unlocked_event_fields(event: RaceEvent, payload: dict) -> list[str]:
     updated_fields: list[str] = []
-    # 单位提示属于提供赛程的来源。替换原值后不能继续沿用旧来源的单位。
-    refs = event.source_refs if isinstance(event.source_refs, dict) else {}
-    units = refs.get('field_units')
-    if ('distance_text' in payload and str(payload['distance_text']) != event.distance_text
-            and not _locked(event, 'distance_text') and not _locked(event, RaceEventModule.BASIC)
-            and isinstance(units, dict) and 'distance_text' in units):
-        if _locked(event, 'source_refs'):
-            payload = {k: v for k, v in payload.items() if k != 'distance_text'}
-        elif 'source_refs' not in payload:
-            payload = {**payload, 'source_refs': {**refs, 'field_units': {
-                k: v for k, v in units.items() if k != 'distance_text'}}}
+    old_distance = event.distance_text
     for field in BASIC_EVENT_FIELDS:
         if field not in payload or _locked(event, field) or _locked(event, RaceEventModule.BASIC):
             continue
@@ -6843,6 +6833,24 @@ def _set_unlocked_event_fields(event: RaceEvent, payload: dict) -> list[str]:
         if getattr(event, field, None) != value:
             setattr(event, field, value)
             updated_fields.append(field)
+    if 'distance_text' in updated_fields and ('source_refs' not in payload or _locked(event, 'source_refs')):
+        from .race_information_display import source_context
+        refs = event.source_refs if isinstance(event.source_refs, dict) else {}
+        units = refs.get('field_units', {})
+        inherited_hint = isinstance(units, dict) and 'distance_text' in units
+        inherited_catalog = source_context(event)['distance_profile']
+        if inherited_hint or inherited_catalog:
+            if _locked(event, 'source_refs'):
+                event.distance_text = old_distance
+                updated_fields.remove('distance_text')
+            else:
+                refs = dict(refs)
+                if inherited_hint:
+                    refs['field_units'] = {k: v for k, v in units.items() if k != 'distance_text'}
+                if inherited_catalog:
+                    refs['unverified_distance_value'] = str(event.distance_text)
+                event.source_refs = refs
+                updated_fields.append('source_refs')
     return updated_fields
 
 

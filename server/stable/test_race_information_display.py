@@ -377,3 +377,19 @@ class EditionDisplayFormatTests(SimpleTestCase):
                 eligibility_text='3U f '+division,source_refs=dict(source_kind='toba_american_graded_stakes_2026',
                 primary='https://toba.org/graded-stakes/2026-races/',age='3U',sex='f',division=division)))
         self.assertNotEqual(field('3UP F/M R T M').input_sha256, field('3UP F/M R D').input_sha256)
+
+    def test_equivalent_event_inputs_share_storage_precision_and_cannot_borrow_catalog_units(self):
+        from stable.services.race_events import _set_unlocked_event_fields
+        from stable.services.race_information_display import event_fields
+        from stable.services.race_field_normalization import normalize_event_distance
+        e = RaceEvent(country_region='united_states', distance_text='6.1f')
+        self.assertEqual(normalize_event_distance(e).meters, 1227.125)
+        e.source_refs = {'field_units': {'distance_text': 'furlong'}}
+        e.distance_text = '约 9'
+        self.assertEqual(normalize_event_distance(e).meters, 1810.512)
+        j = RaceEvent(year=2026, country_region='japan', distance_text='1800m',
+                      source_refs={'source_kind':'jra_official_graded_race_list',
+                                   'primary':'https://www.jra.go.jp/datafile/seiseki/replay/2026/jyusyo.html'})
+        _set_unlocked_event_fields(j, {'distance_text':'2m'})
+        self.assertNotEqual(event_fields(j)['distance'].state, 'normalized')
+        self.assertIsNone(normalize_event_distance(j).meters)
