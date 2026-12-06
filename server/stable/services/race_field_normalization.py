@@ -1412,7 +1412,7 @@ def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, co
         return _unresolved(raw, 'input_too_long', context=ctx)
     text = _distance_numeric_syntax(raw)
     approximate = bool(re.match(_APPROX_PREFIX, text, re.I))
-    text = re.sub(_APPROX_PREFIX, '', text, count=1, flags=re.I).strip()
+    text = re.sub('^' + _APPROX_PREFIX, '', text, count=1, flags=re.I).strip()
     text = _spelled_imperial_distance(text)
     annotation = re.search(r'\(约(\d+)米\)$', text)
     rounded_annotation = int(annotation.group(1)) if annotation else None
