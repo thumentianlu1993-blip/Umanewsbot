@@ -393,3 +393,13 @@ class EditionDisplayFormatTests(SimpleTestCase):
         _set_unlocked_event_fields(j, {'distance_text':'2m'})
         self.assertNotEqual(event_fields(j)['distance'].state, 'normalized')
         self.assertIsNone(normalize_event_distance(j).meters)
+
+    def test_event_writer_cannot_accept_a_partial_or_unitless_public_distance(self):
+        from stable.services.race_field_normalization import normalize_event_distance
+        for region, raw, reason in [('united_states','1.25m','ambiguous_unit'),
+                                    ('united_kingdom','100m 20y','ambiguous_unit'),
+                                    ('united_states','0f','invalid_distance')]:
+            with self.subTest(raw=raw):
+                d = normalize_event_distance(RaceEvent(country_region=region,distance_text=raw))
+                self.assertIsNone(d.meters)
+                self.assertEqual(d.reason.reason_code, reason)

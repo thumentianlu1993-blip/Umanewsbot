@@ -859,21 +859,17 @@ def normalize_distance(
 def event_distance_unit_inputs(event):
     """这些来源单位与地区也参与赛事批处理清单的漂移检查。"""
     refs = event.source_refs if isinstance(event.source_refs, dict) else {}
-    if refs.get('unverified_distance_value') == str(event.distance_text):
-        from .race_information_display import source_context
-        ctx = source_context(event)
-        return {'distance_region': event.country_region, 'distance_unit': ctx['distance_unit'],
-                'distance_unit_unverified': ctx['distance_unit_unverified']}
-    cleaned = _distance_numeric_syntax(event.distance_text)
-    if (event.country_region not in {'united_states', 'united_kingdom'}
-            or not re.fullmatch(_APPROX_PREFIX + r'?\s*' + _NUMBER, cleaned, re.I)):
+    marker_matches = refs.get('unverified_distance_value') == str(event.distance_text)
+    if event.country_region not in {'united_states', 'united_kingdom'} and not marker_matches:
         return {}
     from .race_information_display import source_context
-    return {'distance_region': event.country_region, 'distance_unit': source_context(event)['distance_unit']}
+    ctx = source_context(event)
+    return {'distance_region': event.country_region, 'distance_unit': ctx['distance_unit']}
+
 
 
 def normalize_event_distance(event):
-    """英美目录的无单位赛程需取字段单位；不能沿用隐式公制的旧规则。"""
+    """英美赛事的写入、回填和公开展示共用严格距离语法。"""
     ctx = event_distance_unit_inputs(event)
     raw = str(event.distance_text if event.distance_text is not None else '').strip()
     if not ctx:
