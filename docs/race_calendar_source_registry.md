@@ -99,9 +99,13 @@
 
 先用 Umanews 的赛事记录或历史目录目标固定年份、当地日期、赛场和场次。排除取消场次、分场父页和已有正式赛果的重复记录。网站持续免费及极低频有限查询的约定适用。
 
+**Equibase 主站**。在 Results 菜单打开 Historical Charts，选择 Track、Month、Year，按 Search 后点当地赛日。在赛日页核对赛名，点对应的 Race 编号。单场页应实际显示内嵌成绩单，核对页首的赛场、日期、场次及 Fin 名次栏。仅看到赛日索引、空白查看器或保护页时，保持缺口。[历史查询入口](https://www.equibase.com/premium/eqbRaceChartCalendar.cfm?SAP=TN) · [Keeneland 赛日实例](https://www.equibase.com/premium/eqbPDFChartPlusIndex.cfm?tid=KEE&dt=4/20/2024&ctry=USA) · [第 8 场官方赛果](https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8)
+
+**其他网站发布的 Equibase 数据**
+
 - **有 America’s Best Racing 赛事页的比赛**：在[赛事目录](https://www.americasbestracing.net/races)或搜索引擎按年份和正式赛名定位详情页（可用 `site:americasbestracing.net/races 年份 英文赛名`）。查看当届 **all results**、退赛栏和该表的 Equibase 署名，核对赛场、日期、场次和实际参赛数。仅有历届冠军或前三名时保留完整赛果缺口。[Elkhorn 实例](https://www.americasbestracing.net/races/2024-visitlex-elkhorn-s)
 - **肯塔基德比历史赛果**：从[主办方资料目录](https://www.kentuckyderby.com/media-guide-info/)按年份选单场 chart。核对 PDF 页首日期、赛场、场次和赛名，并核对文末 Equibase 署名。保留未完赛和退赛的区别。[2017 年官方原表](https://www.kentuckyderby.com/wp-content/uploads/sites/2/2023/10/Kentucky-Derby-2017-Always-Dreaming.pdf)
-- 两种入口都应记录实际提供页面的站点及数据署名。本轮对 Equibase 主站的单场标准 PDF 发出一次请求，返回 HTTP 200 的访问保护页。此响应计为零条赛果。两种已验证的发布入口各有覆盖范围，本次未启用自动轮询。[缺口与逐场核验](changes/us-race-automation/equibase-result-evidence.json)
+- 两种入口都应记录实际提供页面的站点及数据署名。先前直接请求 Equibase 主站的单场标准 PDF，返回 HTTP 200 的访问保护页。此响应计为零条赛果。两种已验证的发布入口各有覆盖范围，本次未启用自动轮询。[缺口与逐场核验](changes/us-race-automation/equibase-result-evidence.json)
 
 ## 澳洲（赛季 8 月 1 日-次年 7 月 31 日）
 

@@ -155,5 +155,37 @@
         "winning_time": "2:03.59"
       }
     ]
+  },
+  "official_browser_lookup": {
+    "checked_on": "2026-12-06",
+    "production_readonly_snapshot_at": "2026-12-06T10:12:09.343123+00:00",
+    "historical_target_id": 73701,
+    "production_resolution_status": "source_unavailable",
+    "linked_event_id": null,
+    "production_writes": 0,
+    "publisher": "Equibase",
+    "access": "interactive_browser",
+    "calendar_url": "https://www.equibase.com/premium/eqbRaceChartCalendar.cfm?SAP=TN",
+    "race_day_index_url": "https://www.equibase.com/premium/eqbPDFChartPlusIndex.cfm?tid=KEE&dt=4/20/2024&ctry=USA",
+    "race_chart_url": "https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8",
+    "race": "VisitLEX Elkhorn Stakes",
+    "course": "Keeneland",
+    "local_date": "2024-04-20",
+    "race_number": 8,
+    "race_charts_opened": 1,
+    "evidence": "rendered_embedded_pdf",
+    "pdf_pages": 2,
+    "finish_order": [
+      "Silver Knott (GB)",
+      "Missed the Cut",
+      "Bold Act (IRE)",
+      "King Curlin",
+      "Highland Chief (IRE)",
+      "Lucky Curlin",
+      "Wentru",
+      "Dynadrive",
+      "The Grey Wizard (IRE)"
+    ],
+    "winning_time": "2:27.37"
   }
 }
