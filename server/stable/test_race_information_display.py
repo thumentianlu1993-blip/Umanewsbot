@@ -422,4 +422,21 @@ class EditionFactTests(SimpleTestCase):
                          '3岁 · 仅限雄马和雌马（不含阉马）')
         event = dict(country_region='united_states', source_refs={'us_race_metadata':
                      {'going': 'sloppy', 'going_raw': 'Sloppy (Sealed)'}})
-        self.assertEqual(event_fields(event)['going'].text, '湿泥地（sloppy (sealed)）')
+        self.assertEqual(event_fields(event)['going'].text, '湿泥地（sloppy (Sealed)）')
+
+    def test_yearbook_and_edition_are_not_interchangeable(self):
+        from stable.services.race_information_display import event_fields
+        proof = dict(slug='event', date='2026-01-08', value='4yo+', original='3UP F/M R T M',
+                     source='https://toba.org/graded-stakes/2026-races/', sha256='3' * 64)
+        event = dict(country_region='united_states', slug='event', local_date='2026-01-08',
+                     eligibility_text='4yo+', source_refs={'edition_fields_v1': {'eligibility_text': proof}})
+        self.assertNotIn('entry_rules_original', event_fields(event))
+
+    def test_weight_allowance_is_not_an_entry_restriction(self):
+        from stable.services.race_information_display import event_fields
+        raw = 'Pour chevaux de 3 ans. Poids : les chevaux n’ayant pas gagné un Groupe I AQPS recevront 2 kg.'
+        event = dict(country_region='france', eligibility_text=raw, source_refs={'france_basic_v1':
+                     {'version': 1, 'fields': {'eligibility': {'value': raw, 'minimum_age': 3}}}})
+        fields = event_fields(event)
+        self.assertEqual(fields['eligibility'].text, '3岁')
+        self.assertNotIn('entry_rules_original', fields)
