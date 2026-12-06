@@ -142,15 +142,17 @@ def main():
             plan=original
         needs_application = any(b['profile'] == 'application-image' for b in plan['batches'])
         if needs_application:
-            if args.batch:
-                application_id = plan.get('application_image_id')
-                if not application_id: raise ValueError('frozen application image required for batch replay')
-            else:
+            application_id = plan.get('application_image_id')
+            if not application_id and (args.batch or args.controls):
+                raise ValueError('frozen application image required for replay')
+            if not application_id:
                 tag='umanews-impact-app:'+test_sha
                 with (output/'application-image-build.log').open('w') as log:
                     docker('build','--build-arg','UMANEWS_RELEASE_COMMIT='+test_sha,'-t',tag,str(source),stdout=log,stderr=subprocess.STDOUT)
                 application_id=subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',tag],text=True).strip()
                 plan['application_image_id']=application_id
+            inspected_id=subprocess.check_output(['docker','image','inspect','--format','{{.Id}}',application_id],text=True).strip()
+            if inspected_id != application_id: raise ValueError('application image identity mismatch')
             revision=subprocess.check_output(['docker','image','inspect','--format','{{index .Config.Labels "org.opencontainers.image.revision"}}',application_id],text=True).strip()
             if revision != test_sha: raise ValueError('application image revision mismatch')
         for batch in plan['batches']:
