@@ -1,0 +1,209 @@
+{
+  "archived_charts": {
+    "toba_sha256": "c1a4da6a527ad5ec6ddac675421e01eac9da10d5d002a53491520135018fdb2d",
+    "network_requests": 0,
+    "verified_fields": [
+      "race_identity",
+      "starter_count",
+      "winner"
+    ],
+    "races": [
+      {
+        "race": "KENTUCKY DERBY PRESENTED BY WOODFORD RESERVE",
+        "date": "2026-05-02",
+        "track": "CD",
+        "race_number": 12,
+        "count": 18,
+        "winner": "Golden Tempo",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=12&BorP=P&TID=CD&CTRY=USA&DT=5/2/2026&DAY=D&STYLE=EQB",
+        "sha256": "ef8f02bdbc4fc9c8b7dabc45308f64df8ef37c50305898b227eb39fe3c0de9da",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260502-usa-cd-12-d.standard.pdf",
+        "file": "derby_r12.pdf"
+      },
+      {
+        "race": "LONGINES KENTUCKY OAKS",
+        "date": "2026-05-01",
+        "track": "CD",
+        "race_number": 13,
+        "count": 13,
+        "winner": "Always a Runner",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=13&BorP=P&TID=CD&CTRY=USA&DT=5/1/2026&DAY=D&STYLE=EQB",
+        "sha256": "1ae5e46caac8c5cc62d7c7642c049269aebb38aa0ff6cb4087dc503f78eb7da4",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260501-usa-cd-13-d.standard.pdf",
+        "file": "oaks_r13.pdf"
+      },
+      {
+        "race": "EDGEWOOD S. PRESENTED BY ACCENTURE",
+        "date": "2026-05-01",
+        "track": "CD",
+        "race_number": 12,
+        "count": 13,
+        "winner": "Imaginationthelady",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=12&BorP=P&TID=CD&CTRY=USA&DT=5/1/2026&DAY=D&STYLE=EQB",
+        "sha256": "40030daf5e4937154679e718d83ca7e30eca6291a2388822b07c70cfd09aab38",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260501-usa-cd-12-d.standard.pdf",
+        "file": "edgewood_r12.pdf"
+      },
+      {
+        "race": "PAT DAY MILE S. PRESENTED BY SAP",
+        "date": "2026-05-02",
+        "track": "CD",
+        "race_number": 8,
+        "count": 11,
+        "winner": "Crude Velocity",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=8&BorP=P&TID=CD&CTRY=USA&DT=5/2/2026&DAY=D&STYLE=EQB",
+        "sha256": "67b55aefc828badafe16c64ec5586ad5e8d0599df6219aa283b9d9a1c417231b",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260502-usa-cd-8-d.standard.pdf",
+        "file": "patday_r8.pdf"
+      }
+    ],
+    "archive_directory": "runtime/race_event_detail_imports/2026/united-states-equibase-gap-20260707",
+    "toba_file": "server/stable/fixtures/us_automation/toba.html"
+  },
+  "live_probe": {
+    "url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=8&BorP=P&TID=CD&CTRY=USA&DT=11/7/2026&DAY=D&STYLE=EQB",
+    "requests": 1,
+    "follow_redirects": false,
+    "retries": 0,
+    "status": 200,
+    "content_type": "text/html; charset=UTF-8",
+    "size": 5871,
+    "sha256": "d00bfb50253fe588e47abf71a0f53dbec6af15ed4f1732f83c34663ad5bf945d",
+    "pdf": false,
+    "title": "Pardon Our Interruption",
+    "at": "2026-12-06T09:46:02.997530+00:00",
+    "race": "River City Stakes",
+    "outcome": "challenge_no_result"
+  },
+  "current_gap_lookup": {
+    "checked_on": "2026-12-06",
+    "production_readonly_snapshot_at": "2026-12-06T09:58:31.806968+00:00",
+    "production_writes": 0,
+    "equibase_host_requests": 1,
+    "main_site_probe": {
+      "url": "https://www.equibase.com/static/chart/2024/usa/kee/20240420-usa-kee-8-d.standard.pdf",
+      "method": "GET",
+      "requests": 1,
+      "retries": 0,
+      "redirects": false,
+      "at": "2026-12-06T09:59:00.682562+00:00",
+      "http": 200,
+      "content_type": "text/html; charset=UTF-8",
+      "size": 5871,
+      "sha256": "8b2b0f0aaea106ff7e31466c86485e818a77126732f25dbbfefed67bfb8ea2bd",
+      "pdf": false,
+      "title": "Pardon Our Interruption",
+      "outcome": "challenge_no_result"
+    },
+    "verified_sources": [
+      {
+        "historical_target_id": 73701,
+        "resolution_before": "source_unavailable",
+        "event_id": null,
+        "local_date": "2024-04-20",
+        "course": "Keeneland",
+        "race_number": 8,
+        "race": "VisitLEX Elkhorn Stakes",
+        "publisher": "America’s Best Racing",
+        "source_credit": "Powered by: Equibase (all results panel)",
+        "source_url": "https://www.americasbestracing.net/races/2024-visitlex-elkhorn-s",
+        "independent_source_url": "https://www.keeneland.com/media/news/silver-knott-gb-wins-visitlex-elkhorn-kingsbarns-takes-ben-ali",
+        "checked_against_track_report": [
+          "finish_order",
+          "winning_time"
+        ],
+        "finish_order": [
+          "Silver Knott (GB)",
+          "Missed the Cut",
+          "Bold Act (IRE)",
+          "King Curlin",
+          "Highland Chief (IRE)",
+          "Lucky Curlin",
+          "Wentru",
+          "Dynadrive",
+          "The Grey Wizard (IRE)"
+        ],
+        "scratches": [
+          "Foreign Relations",
+          "Winning Spirit (GER)"
+        ],
+        "winning_time": "2:27.37"
+      },
+      {
+        "historical_target_id": 70606,
+        "resolution_before": "pending",
+        "event_id": null,
+        "local_date": "2017-05-06",
+        "course": "Churchill Downs",
+        "race_number": 12,
+        "race": "Kentucky Derby",
+        "publisher": "Kentucky Derby",
+        "source_credit": "Copyright 2017 Equibase Company LLC.",
+        "directory": "https://www.kentuckyderby.com/media-guide-info/",
+        "source_url": "https://www.kentuckyderby.com/wp-content/uploads/sites/2/2023/10/Kentucky-Derby-2017-Always-Dreaming.pdf",
+        "pdf_sha256": "13fb9f1f7b1a7521c5453d7a253155ffae0ffef04f3c75ec0086538c566144b7",
+        "starter_count": 20,
+        "completed_count": 19,
+        "pulled_up": [
+          "Thunder Snow (IRE)"
+        ],
+        "podium": [
+          "Always Dreaming",
+          "Lookin At Lee",
+          "Battle of Midway"
+        ],
+        "winning_time": "2:03.59"
+      }
+    ]
+  },
+  "official_browser_lookup": {
+    "checked_on": "2026-12-06",
+    "production_readonly_snapshot_at": "2026-12-06T10:12:09.343123+00:00",
+    "historical_target_id": 73701,
+    "production_resolution_status": "source_unavailable",
+    "linked_event_id": null,
+    "production_writes": 0,
+    "publisher": "Equibase",
+    "access": "interactive_browser",
+    "calendar_url": "https://www.equibase.com/premium/eqbRaceChartCalendar.cfm?SAP=TN",
+    "race_day_index_url": "https://www.equibase.com/premium/eqbPDFChartPlusIndex.cfm?tid=KEE&dt=4/20/2024&ctry=USA",
+    "race_chart_url": "https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8",
+    "race": "VisitLEX Elkhorn Stakes",
+    "course": "Keeneland",
+    "local_date": "2024-04-20",
+    "race_number": 8,
+    "race_charts_opened": 1,
+    "evidence": "rendered_embedded_pdf",
+    "pdf_pages": 2,
+    "finish_order": [
+      "Silver Knott (GB)",
+      "Missed the Cut",
+      "Bold Act (IRE)",
+      "King Curlin",
+      "Highland Chief (IRE)",
+      "Lucky Curlin",
+      "Wentru",
+      "Dynadrive",
+      "The Grey Wizard (IRE)"
+    ],
+    "winning_time": "2:27.37"
+  },
+  "elkhorn_production_import": {
+    "verified_at": "2026-12-06T10:31:28.568891+00:00",
+    "historical_target_id": 73701,
+    "event_id": 21035,
+    "resolution_status": "imported",
+    "results_status": "complete",
+    "visibility_status": "draft",
+    "official_chart_url": "https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8",
+    "source_pdf_sha256": "4723b62435c6c1630585ecf868b6d358675101b59a04e0658162001a904a258b",
+    "manifest_sha256": "7301a01f7aeff038ffd93ceb943bd0e87a0ef9cdb58a6dd8b5b92a1d86b8f683",
+    "finishers": 9,
+    "scratches": [
+      "Foreign Relations",
+      "Winning Spirit (GER)"
+    ],
+    "winning_time": "2:27.37",
+    "equibase_requests": 0
+  }
+}
