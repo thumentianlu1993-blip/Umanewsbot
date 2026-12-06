@@ -431,12 +431,25 @@ class EditionFactTests(SimpleTestCase):
         event = dict(country_region='united_states', slug='event', local_date='2026-01-08',
                      eligibility_text='4yo+', source_refs={'edition_fields_v1': {'eligibility_text': proof}})
         self.assertNotIn('entry_rules_original', event_fields(event))
+        proof['source'] = 'https://www.equibase.com/yearbook/Result.cfm?cy=USA&de=D&rd=2026-01-08&rn=7&tk=SA'
+        self.assertNotIn('entry_rules_original', event_fields(event))
 
     def test_weight_allowance_is_not_an_entry_restriction(self):
         from stable.services.race_information_display import event_fields
-        raw = 'Pour chevaux de 3 ans. Poids : les chevaux n’ayant pas gagné un Groupe I AQPS recevront 2 kg.'
+        raw = 'Pour chevaux de 3 ans. Poids 59 kg. Les chevaux n’ayant pas gagné un Groupe I AQPS recevront 2 kg.'
         event = dict(country_region='france', eligibility_text=raw, source_refs={'france_basic_v1':
                      {'version': 1, 'fields': {'eligibility': {'value': raw, 'minimum_age': 3}}}})
         fields = event_fields(event)
         self.assertEqual(fields['eligibility'].text, '3岁')
         self.assertNotIn('entry_rules_original', fields)
+
+    def test_hong_kong_rail_position_and_going_are_edition_bound(self):
+        from stable.services.race_information_display import event_fields
+        base = dict(country_region='hong_kong', slug='hk-one', local_date='2026-09-06',
+                    course_layout_text='A', going_text='好地至快地')
+        proof = dict(date=base['local_date'], slug=base['slug'], sha256='3' * 64,
+                     source='https://racing.hkjc.com/en-us/local/information/archive/localresults?racedate=2026/09/06&racecourse=ST&RaceNo=3')
+        base['source_refs'] = {'edition_fields_v1': {key: dict(proof, value=base[key]) for key in ('going_text', 'course_layout_text')}}
+        self.assertEqual(event_fields(base)['layout'].text, 'A跑道')
+        self.assertEqual(event_fields(base)['going'].text, '好地至快地')
+        self.assertNotEqual(event_fields({**base, 'local_date':'2026-09-07'})['layout'].text, 'A跑道')

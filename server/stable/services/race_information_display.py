@@ -296,10 +296,17 @@ def _edition_proof(obj, field):
         'japan': r'https://www\.jra\.go\.jp/datafile/seiseki/(?:replay/'+day[:4]+r'/\d+|g1/[a-z0-9]+/result/[a-z0-9]+)\.html',
         'united_kingdom': r'https://www\.sportinglife\.com/racing/results/'+day+r'/[a-z0-9-]+/\d+/[a-z0-9-]+(?:#video-player)?',
         'united_states': r'https://www\.equibase\.com/yearbook/Result\.cfm\?cy=USA&de=[A-Z]&rd='+day+r'&rn=\d+&tk=[A-Z0-9]+',
+        'hong_kong': r'https://racing\.hkjc\.com/(?:en-us|zh-hk)/local/information/(?:archive/)?localresults\?racedate='+day.replace('-', '/')+r'&(?:racecourse|Racecourse)=(?:ST|HV)&RaceNo=\d{1,2}',
         'france': r'https://www\.france-galop\.com/fr/course/detail/'+day[:4]+r'/[A-Z]/[A-Za-z0-9%=_-]+',
     }
     if not re.fullmatch(hosts.get(region, r'(?!)'), source):
         return {}
+    if region == 'united_states' and field == 'eligibility_text':
+        original = proof.get('original')
+        if not isinstance(original, str) or not re.search(r'\b(?:year|years)[ -]+old|\byearlings?\b', original, re.I):
+            return {}
+        if proof['sha256'] in {refs.get(k) for k in ('inventory_artifact_sha256', 'raw_source_cache_sha256', 'source_cache_sha256') if refs.get(k) and refs.get('source_provider') in ('toba', 'tjcis')}:
+            return {}
     return proof
 
 
@@ -369,12 +376,19 @@ def event_fields(obj):
         labels={'firm':'快地','good':'好地','soft':'软地','yielding':'软地','heavy':'大烂地','fast':'快地','sloppy':'湿泥地','muddy':'泥泞地'}
         raw_going = str(metadata.get('going_raw') or going).strip()
         if not going and _edition_proof(obj, 'going_text'):
-            raw_going = str(value(obj, 'going_text')).strip().lower()
-            going = raw_going.removesuffix(' (sealed)')
+            raw_going = str(value(obj, 'going_text')).strip()
+            going = raw_going.lower().removesuffix(' (sealed)')
         labels['wet fast'] = '湿快地'
         if going in labels and raw_going.casefold() in {going, going+' (sealed)'}:
+            fields['going_original'] = display_field(raw_going, raw_going, state='preserved')
             raw_going = going + (' (Sealed)' if '(' in raw_going else '')
         if going:fields['going']=display_field(raw_going,labels[going]+'（'+raw_going+'）',state='normalized') if going in labels else display_field(raw_going,raw_going,state='preserved')
+    if value(obj, 'country_region') == 'hong_kong':
+        rail = value(obj, 'course_layout_text')
+        if _edition_proof(obj, 'course_layout_text') and re.fullmatch(r'[ABC](?:\+\d)?', rail):
+            fields['layout'] = display_field(rail, rail + '跑道')
+        if _edition_proof(obj, 'going_text'):
+            fields['going'] = display_field(value(obj, 'going_text'), value(obj, 'going_text'), state='preserved')
     if value(obj,'country_region')=='united_kingdom':
         uk=refs.get('uk_race_metadata',{})
         going=str(value(obj,'going_text','') or '').strip()
