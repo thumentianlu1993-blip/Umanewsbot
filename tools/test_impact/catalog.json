@@ -316,6 +316,9 @@
     "module:stable.test_historical_race_detail_import_packager": [
       "stable.test_historical_race_detail_import_packager"
     ],
+    "module:stable.test_historical_candidate_positions": [
+      "stable.test_historical_candidate_positions"
+    ],
     "module:stable.test_historical_race_detail_import_primitives": [
       "stable.test_historical_race_detail_import_primitives"
     ],
@@ -1730,6 +1733,12 @@
       "label": "stable.test_historical_race_detail_import_packager",
       "domains": [
         "module:stable.test_historical_race_detail_import_packager"
+      ]
+    },
+    "server/stable/test_historical_candidate_positions.py": {
+      "label": "stable.test_historical_candidate_positions",
+      "domains": [
+        "module:stable.test_historical_candidate_positions"
       ]
     },
     "server/stable/test_historical_race_detail_import_primitives.py": {
