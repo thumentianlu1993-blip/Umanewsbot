@@ -485,6 +485,7 @@ def _get_or_fetch_shared_snapshot(
         if isinstance(lease_state, dict)
         else ""
     )
+    reservation_retry_at = None
     try:
         # 单场来源还需抢占跨场时隙。拒绝时同时退回本次区域容量，命中缓存时两者均不消耗。
         from contextlib import nullcontext
@@ -499,7 +500,11 @@ def _get_or_fetch_shared_snapshot(
             if not capacity.allowed:
                 raise _ProviderSyncError(capacity.reason_code)
             if reserve_on_miss:
-                reserve_on_miss()
+                try:
+                    reserve_on_miss()
+                except ValueError as declined:
+                    reservation_retry_at = getattr(declined, "retry_after", None)
+                    raise
         payload, page_count, item_count = fetcher()
         completed_at = _safe_clock_value(clock=clock, fallback=decision_now)
         _artifact_path, artifact_sha256 = _write_snapshot_artifact(
@@ -552,7 +557,7 @@ def _get_or_fetch_shared_snapshot(
                 if isinstance(exc, _ProviderSyncError)
                 else "snapshot_fetch_failed"
             ),
-            retry_after=failed_at + timedelta(minutes=5),
+            retry_after=reservation_retry_at or failed_at + timedelta(minutes=5),
             now=failed_at,
         )
         if isinstance(exc, _ProviderSyncError):

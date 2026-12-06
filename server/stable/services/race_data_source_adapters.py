@@ -577,7 +577,7 @@ def publication_authority(*, binding, enrollment):
     )
 
 
-def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None, allow_equibase=False):
+def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None, equibase_claim=None):
     """从受审旧卡或来源身份开始；seed和结果都重新核验当前页，事务外取数。"""
     from stable.services.race_source_identity import seed_evidence, seed_receipt
 
@@ -599,15 +599,15 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
             from .race_collection_failures import category, safe_code
             missing = category(str(exc)) in {"not_published", "incomplete", "network", "access"} or str(exc) in {
                 "jra_http_404", "us_independent_runner_count_missing", "us_nsa_entries_missing",
+                "us_nsa_expected_result_missing",
             }
-            if not (allow_equibase and kind == "result" and missing):
+            if not (equibase_claim and kind == "result" and missing):
                 raise
             try:
-                value = fallback_observation(event, route, source, now)
+                value = fallback_observation(event, route, source, now, equibase_claim)
             except ValueError as fallback_error:
                 # 等待备用来源的冷却期间，主来源继续使用原有轮询周期。
-                import logging
-                logging.getLogger(__name__).info("Equibase fallback event=%s reason=%s", event.pk, safe_code(str(fallback_error)))
+                exc.equibase_reason = safe_code(str(fallback_error))
                 raise exc from fallback_error
             if value is None:
                 raise
@@ -992,8 +992,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 route=route,
                 now=now,
                 fetcher=fetcher,
-                allow_equibase=(fetcher is None and archive_receipt is None
-                                and set(claim.data_kinds) == {"result"}),
+                equibase_claim=(claim if fetcher is None and archive_receipt is None
+                                and set(claim.data_kinds) == {"result"} else None),
                 kind="result" if "result" in claim.data_kinds else "racecard",
             )
         from stable.services.race_source_identity import resolve_observation
@@ -1238,6 +1238,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             reason_code=reason,
             retry_at=getattr(exc, "retry_after", None),
             parser_version=route.parser_version,
+            equibase_reason=getattr(exc, "equibase_reason", ""),
         )
         return {"processed": False, "reason": reason, "claim_action": decision.action,
                 **({"identity_reason": identity_reason} if identity_reason else {})}

@@ -6,14 +6,16 @@
     "us_source_collection",
     "race_results",
     "module:stable.test_race_data_sync_providers",
-    "module:stable.test_race_pre_race"
+    "module:stable.test_race_pre_race",
+    "module:stable.test_race_collection_failures",
+    "race_priority_lifecycle"
   ],
   "changes": [
     {
       "path": "docs/changes/equibase-automatic-results/design.md",
       "status": "added",
       "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_hash": "065fae359f8829dcfa43076278d857e5772275f145d07030c734a76cf59e0503",
+      "after_hash": "4325c0439aa0e56fe54b5dca013e9d5dd81baa7ce7749051eeeffb39ae378ce0",
       "before_mode": null,
       "after_mode": "100644"
     },
@@ -45,7 +47,7 @@
       "path": "docs/changes/equibase-automatic-results/test_cases.md",
       "status": "added",
       "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_hash": "4341f54e605593a79acfa8c5ac92167f976e0d96fb824c3c30ac225c9da47484",
+      "after_hash": "33c826392d775bcdc2759abe3e25e92cb8f04f679a0a7c842a2af695153c0fd9",
       "before_mode": null,
       "after_mode": "100644"
     },
@@ -109,7 +111,7 @@
       "path": "server/stable/services/equibase_chart.py",
       "status": "added",
       "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_hash": "57423c9ba19bba1b407a46d17181070c48486937cab77a014b5fe709eed0b84c",
+      "after_hash": "c539bbb37cb44d862d24c37e9272f22c5ef9c0e81ee1476f1cb66a02771275a2",
       "before_mode": null,
       "after_mode": "100644"
     },
@@ -117,7 +119,15 @@
       "path": "server/stable/services/equibase_lookup.py",
       "status": "modified",
       "before_hash": "52d5d194cae4c3e311537de1d0f1f01b6d8ddc82a7b7ce62c7a038383027c3c2",
-      "after_hash": "efd1ea537e37a6a3b5ed21fe07bfbb80dec4da7afacfc7b1019b6b33810d2fbd",
+      "after_hash": "e41316b751734cfc288b02e7e172201f9cde5ae98ae8c306f6cbe103637170f0",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_collection_failures.py",
+      "status": "modified",
+      "before_hash": "33078d33ecbc8fcb032aa94dec9d3da7b63f8cd278161f47fa6007e6a19a78c6",
+      "after_hash": "b13b432f36a53f2be055695d98fde3132e8a9ac30e09a4f4c913e643f76d25c9",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -125,7 +135,15 @@
       "path": "server/stable/services/race_data_source_adapters.py",
       "status": "modified",
       "before_hash": "5b2fb6ad46e675f5527373b362c37d8e7007de84f763d970c42c6c27aa3b820c",
-      "after_hash": "ae61260cc2b178fe905711baecf02380ea5d3f0b55e8b1b0c057a5e88f16a7d4",
+      "after_hash": "e0e950cfb6d91427a56949534e7eee0bab6627a4441927ce1b6266fe7eec054b",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_control.py",
+      "status": "modified",
+      "before_hash": "6229869e383dc9ff8d703e83fad586be849ee085c6bafbd873e36fe8aa649bb2",
+      "after_hash": "a9ce25e9a35b27f400a65fd8da65e5bcec522cc451a7924deda2b68d2e7d34e2",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -133,7 +151,7 @@
       "path": "server/stable/services/race_data_sync_providers.py",
       "status": "modified",
       "before_hash": "46378818d763d0691bb7d4331c68c18e82b02e2bd6c5d392d9ea7a3dc15b819c",
-      "after_hash": "074830ad1f8a6b1f7216de737fa2fcd36168b7b3324cd93a536b7ef075a86fea",
+      "after_hash": "23b3a63242e246abd8f97baaef1066d9618c5b83f9f7982c5499be869fc857df",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -141,7 +159,7 @@
       "path": "server/stable/services/race_data_sync_results.py",
       "status": "modified",
       "before_hash": "2d03977622168062a2cdd64b58f9a6d6dd4840ccb514b01195b2acbf6b9a0bf3",
-      "after_hash": "8ac29c0854a77f3eb72c94cf50f8c7a004418d74a542246e5d83db8f3b71755b",
+      "after_hash": "296f51f8f348f9a3008a215fb557627fd83f6ddafa8b5e393f786f5499fcfb80",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -149,7 +167,23 @@
       "path": "server/stable/services/race_pre_race.py",
       "status": "modified",
       "before_hash": "8931c0a77737ea13d0e87a44204fd8f675aefedf1d7b53026e659a8b68b7447e",
-      "after_hash": "385c07129e8406f0ca48ce0576b3cafc534dd27c60cc727c348ccfe789f80a81",
+      "after_hash": "c3400bbc186345857a90f3ce4e850b7155aeabd55d8825f33a063448f1f6a4c3",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/us_basic_fields.py",
+      "status": "modified",
+      "before_hash": "a2ddbca447b38cf30b47759c851140bce43c5170b2fb4b1f0790b359c8cf7882",
+      "after_hash": "13ffaa36ee3331d406e0befbcc97c0957a1df41d07d333a840c46d6ddc6f7346",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/us_race_source.py",
+      "status": "modified",
+      "before_hash": "279d5d7f7985dad4bbdd1cfb8871ce2b6f6ae67e4e4fa4d3422634dc994ff64c",
+      "after_hash": "c5385d73ace66460911b0244622001aaf9411fcbbef59a1f71b38ca6d04f36b2",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -165,7 +199,7 @@
       "path": "server/stable/test_equibase_lookup.py",
       "status": "modified",
       "before_hash": "85398328b6a4aef8d40f7561ea29b0eb85cd72c42f9bc30d24cadc9c301d0d38",
-      "after_hash": "c01f9d08507f1fb6cb6bd696ee2e72430d2d7d068dddd16c17952f2cd8251af8",
+      "after_hash": "86b11a33285ae5323064d43de050aab22f0e80b3efdf965a8ae9d87ca2f5a67a",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -173,7 +207,7 @@
       "path": "server/stable/test_us_workflow.py",
       "status": "modified",
       "before_hash": "fd1445853b1e9f7b6dc17fe1065ba4a6f895c92cedccb24fd4dcf15f5b24de0f",
-      "after_hash": "5e657e9e98d9db0e0ad90588b6439544428eed159f1e693f124210232833d8ef",
+      "after_hash": "c5db5758cdde974646d85ae1a8cabba0a94c563fc5b29fe9fe6c1f0ed1b4548f",
       "before_mode": "100644",
       "after_mode": "100644"
     },

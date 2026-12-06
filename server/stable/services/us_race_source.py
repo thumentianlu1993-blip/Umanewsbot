@@ -127,7 +127,10 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
             programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None)
         results=report['results']
     if len(results)!=1:
-        reasons={x.get('reason','') for x in report.get('errors',[])}
+        errors = report.get('errors', [])
+        if binding['provider'] == 'nsa':
+            errors = [e for e in errors if not e.get('candidate_key') or e['candidate_key'] == binding['candidate_key']]
+        reasons={x.get('reason','') for x in errors}
         reason = next(iter(reasons)) if len(reasons) == 1 else 'us_result_unavailable'
         if not reasons:
             reason = 'not_published' if not results else 'us_result_ambiguous'

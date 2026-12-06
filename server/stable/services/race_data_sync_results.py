@@ -94,6 +94,26 @@ def _result_facts(value):
     return value
 
 
+def _enriches_equibase_rows(previous, candidate):
+    """仅允许同名单、同名次和状态下补充原先为空的公开字段。"""
+    from .us_flat_results import horse_key
+
+    old = {r["number"]: r for r in previous}
+    if len(old) != len(previous) or set(old) != {r["number"] for r in candidate} or len(old) != len(candidate):
+        return False
+    added = False
+    for row in candidate:
+        before = old[row["number"]]
+        if (horse_key(row["horse_name"]) != horse_key(before["horse_name"])
+                or any(row[k] != before[k] for k in ("reported_finish_position", "status"))):
+            return False
+        for field in ("finish_time", "margin", "barrier", "carried_weight", "jockey_name", "trainer_name"):
+            if before[field] and row[field] != before[field]:
+                return False
+            added |= bool(row[field] and not before[field])
+    return added
+
+
 def _only_missing_time_added(previous, candidate):
     old, new = _result_facts(previous), _result_facts(candidate)
     old_rows, new_rows = old.get("participants", []), new.get("participants", [])
@@ -906,11 +926,16 @@ def apply_data_sync_result_observation(
             and current_observation.source_identity_id == source.pk
             and _only_missing_time_added(current_observation.normalized_payload,
                                          observation.normalized_payload))
-        authorized_replacement = correction_marked or priority_replacement or time_enrichment
+        primary_enrichment = bool(is_multisource and current_observation and us_source(source)
+            and current_observation.source_identity_id == source.pk
+            and current_observation.field_provenance.get("result_source") == "equibase"
+            and provenance.get("result_source") != "equibase" and terminal_phase
+            and _enriches_equibase_rows(_normalize_result_rows(current_observation.normalized_payload), rows))
+        authorized_replacement = correction_marked or priority_replacement or time_enrichment or primary_enrichment
         if (
             current is not None
             and authorized_replacement
-            and not correction_apply_enabled and not time_enrichment
+            and not correction_apply_enabled and not (time_enrichment or primary_enrichment)
             and arbitration.apply
         ):
             return DataSyncResultApplyDecision(

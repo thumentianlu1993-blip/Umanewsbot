@@ -97,6 +97,13 @@ def apply_metadata_locked(*, event, source, observation, now, source_class):
             refs['us_pre_race_schedule']={**announced,'prize_stage':'superseded_by_result'};changed.add('source_refs')
     if (flags.allows(provider=source.source_key,region=source.region_code,field_name='us_basic.race_metadata')
         and not (event.manual_lock_flags or {}).get('basic') and refs.get('us_race_metadata')!=meta):
+        previous = refs.get('us_race_metadata') or {}
+        if (observation.field_provenance.get('result_source') == 'equibase'
+                and previous.get('external_race_id') == meta['external_race_id']
+                and previous.get('local_date') == meta['local_date']):
+            meta = {**meta, **previous,
+                    'field_sources': {**previous.get('field_sources', {}), **meta.get('field_sources', {})},
+                    'winning_time': meta.get('winning_time') or previous.get('winning_time', '')}
         refs['us_race_metadata']=meta;changed.add('source_refs')
     if changed:
         event.source_refs=refs

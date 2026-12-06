@@ -17,6 +17,7 @@ from stable.models import (
     OperationLog,
     RaceEvent,
     RaceLiveHostBudget,
+    RaceResultObservation,
 )
 from stable.services.race_events import reserve_race_live_host_request
 from stable.services.us_venues import VENUES
@@ -91,7 +92,7 @@ def archived_chart(record, track, race_number):
                 acquired = datetime.fromisoformat(stamp)
                 if timezone.is_naive(acquired):
                     raise ValueError("equibase_archive_clock")
-                fetched_times.append(acquired)
+                fetched_times.append((acquired, ref["url"]))
     if not digests:
         return None
     if len(digests) != 1:
@@ -111,8 +112,9 @@ def archived_chart(record, track, race_number):
         ):
             raise ValueError("留存成绩单未通过文件校验，请检查原件。")
         if not fetched_times:
-            raise ValueError("equibase_archive_clock")
-        return data, min(fetched_times)
+            return None
+        stamp, url = max(fetched_times)
+        return data, stamp, url
     return None
 
 
@@ -137,6 +139,7 @@ def chart_target(event, now, external_id=None):
     if (
         track not in VENUES
         or not binding.get("candidate_key")
+        or not isinstance(binding.get("race_name"), str) or not binding["race_name"].strip()
         or binding.get("local_date") != str(event.local_date)
         or refs.get("track_code", track) != track
         or event.timezone_name != VENUES[track][2]
@@ -145,6 +148,22 @@ def chart_target(event, now, external_id=None):
     numbers = [binding.get("race_number")]
     if binding.get("provider") != "nsa":
         numbers.append(binding.get("source_race_id"))
+    linked = getattr(event, "historical_target", None)
+    if linked:
+        other = (linked.source_refs or {}).get("us_target_v1") or {}
+        if (linked.local_date != event.local_date or linked.country_region != event.country_region
+                or linked.racecourse.strip().casefold() != event.racecourse.strip().casefold()
+                or linked.expectation_status != "held" or linked.module_statuses.get("results") == "complete"
+                or other.get("local_date", str(event.local_date)) != str(event.local_date)
+                or other.get("venue", track) != track or linked.source_refs.get("track_code", track) != track):
+            return None
+        numbers.append(other.get("race_number"))
+        if other.get("provider") != "nsa":
+            numbers.append(other.get("source_race_id"))
+    for record in (event, linked):
+        receipt = (record.source_refs or {}).get("official_result_chart") if record else None
+        if isinstance(receipt, dict):
+            numbers.append(receipt.get("race_number"))
     if external_id:
         code, sep, number = external_id.rpartition(":")
         if sep != ":" or code != f"{track}:{event.local_date}":
@@ -164,25 +183,25 @@ def chart_target(event, now, external_id=None):
         time_match = re.fullmatch(
             r"(?:(\d+):)?(\d{1,2}(?:\.\d+)?)", str(meta.get("winning_time") or "")
         )
-        if time_match:
-            try:
-                off = datetime.fromisoformat(meta["off_time"])
-            except (TypeError, ValueError):
-                return None
-            if (
-                timezone.is_naive(off)
-                or off.astimezone(ZoneInfo(event.timezone_name)).date()
-                != event.local_date
-            ):
-                return None
-            finish = off + timedelta(
-                minutes=int(time_match[1] or 0), seconds=float(time_match[2])
-            )
+        try:
+            off = datetime.fromisoformat(meta["off_time"])
+        except (TypeError, ValueError):
+            return None
+        if timezone.is_naive(off) or off.astimezone(ZoneInfo(event.timezone_name)).date() != event.local_date:
+            return None
+        start = off
+        duration = (timedelta(minutes=int(time_match[1] or 0), seconds=float(time_match[2]))
+                    if time_match else timedelta(minutes=5))
+        finish = start + duration
     if (
         not finish
         or now < finish + timedelta(minutes=30)
         or now >= (start or finish) + timedelta(days=7)
         or event.results.exists()
+        or RaceResultObservation.objects.filter(source_identity__event=event,
+            normalized_payload__external_race_id=f"{track}:{event.local_date}:{number}",
+            result_phase__in=("official", "corrected"), field_provenance__roster_complete=True,
+            normalized_payload__race_status="complete", error_code="").exists()
         or event.divisions.exists()
         or event.canonical_product_links.filter(is_active=True).exists()
     ):
@@ -200,19 +219,21 @@ def database_now():
 
 
 @transaction.atomic
-def reserve_chart(event, track, number):
+def reserve_chart(event, track, number, *, validate_claim=None):
     from .race_pre_race import JraFetchError
 
+    if validate_claim:
+        validate_claim()
     budgets = RaceLiveHostBudget.objects.select_for_update()
     floor = int(HOST_CD.total_seconds() * 1000)
     budget, _ = budgets.get_or_create(host=HOST, defaults={"min_interval_ms": floor})
-    now = database_now()
     expected_day, expected_binding = (
         event.local_date,
         event.source_refs.get("us_target_v1"),
     )
     expected_course = event.racecourse
     event = RaceEvent.objects.select_for_update().get(pk=event.pk)
+    now = database_now()
     if (
         event.local_date != expected_day
         or event.source_refs.get("us_target_v1") != expected_binding
@@ -288,11 +309,11 @@ def _enabled(route):
     )
 
 
-def fallback_observation(event, route, source, now):
+def fallback_observation(event, route, source, now, claim):
     from .equibase_chart import parse_pdf
     from .race_pre_race import _fetch_bounded_html
 
-    if not source or not _enabled(route):
+    if not claim or not source or not _enabled(route):
         return None
     target = chart_target(event, now, source.external_race_id)
     if not target:
@@ -307,14 +328,47 @@ def fallback_observation(event, route, source, now):
     url = pdf_url(event.local_date, track, number)
     if not route.permits_url(url):
         return None
+    card = list(event.runners.values_list("horse_number", "horse_name"))
+    from .race_data_source_adapters import canonical_sha
+
+    catalogue = None
+    count = str(binding.get("field_size_raw", ""))
+    if (
+        binding.get("provider") == "toba"
+        and binding.get("source_url")
+        == f"https://toba.org/graded-stakes/{event.local_date.year}-races/"
+        and route.permits_url(binding["source_url"])
+        and re.fullmatch("[0-9a-f]{64}", str(binding.get("raw_sha256", "")))
+    ):
+        catalogue = {"url": binding["source_url"], "sha256": binding["raw_sha256"]}
+    if catalogue and count and not re.fullmatch(r"[1-9][0-9]?", count):
+        raise ValueError("equibase_catalogue_count")
+    if not card and not (catalogue and count):
+        return None
     archive = archived_chart(event, track, number)
-    if archive:
-        raw, observed = archive
+    acquisition_url = url
+    if archive and now - timedelta(hours=24) <= archive[1] <= now:
+        raw, observed, acquisition_url = archive
     else:
 
         def validate(candidate):
             if candidate != url:
                 raise ValueError("equibase_chart_url")
+
+        def validate_claim():
+            from .race_data_sync_control import lock_and_validate_race_data_sync_claim_for_apply
+            from .race_data_source_adapters import claim_binding
+
+            current = timezone.now()
+            _, locked = lock_and_validate_race_data_sync_claim_for_apply(
+                claim=claim, now=current, required_data_kinds=("result",))
+            if not locked or locked.event.pk != event.pk:
+                from .race_pre_race import JraFetchError
+                raise JraFetchError("equibase_claim_changed")
+            binding_now, route_now = claim_binding(claim, now=current)
+            if binding_now.source_identity_id != source.pk or route_now.digest != route.digest or not _enabled(route_now):
+                from .race_pre_race import JraFetchError
+                raise JraFetchError("equibase_claim_changed")
 
         raw = _fetch_bounded_html(
             url,
@@ -325,24 +379,9 @@ def fallback_observation(event, route, source, now):
             enabled=lambda: _enabled(route),
             binary=True,
             pdf_only=True,
-            reserve_request=lambda host: reserve_chart(event, track, number),
+            reserve_request=lambda host: reserve_chart(event, track, number, validate_claim=validate_claim),
         )
         observed = raw.observed_at
-    card = list(event.runners.values_list("horse_number", "horse_name"))
-    from .race_data_source_adapters import canonical_sha
-
-    catalogue = None
-    count = str(binding.get("field_size_raw", ""))
-    if (
-        not card
-        and binding.get("provider") == "toba"
-        and re.fullmatch(r"[1-9][0-9]?", count)
-        and binding.get("source_url")
-        == f"https://toba.org/graded-stakes/{event.local_date.year}-races/"
-        and route.permits_url(binding["source_url"])
-        and re.fullmatch("[0-9a-f]{64}", str(binding.get("raw_sha256", "")))
-    ):
-        catalogue = {"url": binding["source_url"], "sha256": binding["raw_sha256"]}
     rows, winning = parse_pdf(
         raw,
         day=event.local_date,
@@ -350,8 +389,10 @@ def fallback_observation(event, route, source, now):
         number=number,
         race_name=binding["race_name"],
         card=card,
-        starter_count=int(count) if catalogue else None,
+        starter_count=int(count) if catalogue and count else None,
     )
+    if catalogue and count and sum(r["status"] != "scratched" for r in rows) != int(count):
+        raise ValueError("equibase_catalogue_count_mismatch")
     if catalogue and binding.get("winner"):
         from .us_flat_results import horse_key
 
@@ -359,12 +400,12 @@ def fallback_observation(event, route, source, now):
         if horse_key(binding["winner"]) not in winners:
             raise ValueError("equibase_catalogue_winner_mismatch")
     digest = hashlib.sha256(raw).hexdigest()
-    evidence = {"url": url, "sha256": digest, "fetched_at": observed.isoformat()}
+    evidence = {"url": acquisition_url, "sha256": digest, "fetched_at": observed.isoformat()}
     for row in rows:
-        row["field_provenance"].update(source_url=url, source_sha256=digest)
+        row["field_provenance"].update(source_url=acquisition_url, source_sha256=digest)
     proof = {}
     observation_sha = digest
-    if catalogue:
+    if catalogue and count:
         sources = {"chart": evidence, "catalogue": catalogue}
         observation_sha = canonical_sha(
             {key: doc["sha256"] for key, doc in sources.items()}
@@ -402,7 +443,7 @@ def fallback_observation(event, route, source, now):
             external_race_id=source.external_race_id,
             local_date=str(event.local_date),
             winning_time=winning,
-            source_url=url,
+            source_url=acquisition_url,
             source_sha256=digest,
             observed_at=observed.isoformat(),
             field_sources={"winning_time": evidence} if winning else {},

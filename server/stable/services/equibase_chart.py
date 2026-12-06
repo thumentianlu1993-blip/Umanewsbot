@@ -9,6 +9,13 @@ import pdfplumber
 from pdfplumber.utils import extract_words
 
 from .us_venues import VENUES
+from .us_flat_results import horse_key
+
+
+# Equibase 成绩单的赛场抬头及已由留存原件核实的冠名。
+CHART_VENUES = {"GP": "Gulfstream Park", "SA": "Santa Anita Park", "LRL": "Laurel Park",
+                "PRX": "Parx Racing", "IND": "Horseshoe Indianapolis"}
+TITLE_ALIASES = {("KEE", "visitlex elkhorn"): "elkhorn"}
 
 
 def compact(value):
@@ -74,6 +81,15 @@ def _rows(page):
     return rows
 
 
+def _scratched_horses(text):
+    scratch = re.search(r"^Scratched Horse\(s\):[ \t]*(.*?)(?=^Total WPS Pool:|^Pgm Horse |^Wager Type |\Z)", text, re.M | re.S)
+    return (
+        [re.sub(r"\s*\([^()]+\)\s*$", "", s).strip() for s in " ".join(scratch[1].split()).split(",")]
+        if scratch
+        else []
+    )
+
+
 def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
     if not raw.startswith(b"%PDF-") or len(raw) > 8 * 1024 * 1024:
         raise ValueError("equibase_not_pdf")
@@ -89,6 +105,8 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
                 re.I,
             )
             aliases = {compact(v) for v in VENUES[track][:2]}
+            if track in CHART_VENUES:
+                aliases.add(compact(CHART_VENUES[track]))
             if (
                 not header
                 or compact(header[1]) not in aliases
@@ -106,7 +124,7 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
             if (
                 not title
                 or not title_key(race_name)
-                or not (" " + title_key(title[1])).endswith(" " + title_key(race_name))
+                or TITLE_ALIASES.get((track, title_key(title[1])), title_key(title[1])) != title_key(race_name)
             ):
                 raise ValueError("equibase_chart_title")
             if re.search(
@@ -121,7 +139,7 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
     except Exception as exc:
         raise ValueError("equibase_chart_unreadable") from exc
     # 独立赛卡逐匹对照。仅从正式退赛栏确认额外参赛马的状态。
-    by_name = {compact(name): (str(n), name) for n, name in card}
+    by_name = {horse_key(name): (str(n), name) for n, name in card}
     if (
         (not card and starter_count != len(rows))
         or len(by_name) != len(card)
@@ -145,19 +163,17 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
         )
 
     for n, name, rank in rows:
-        if card and by_name.pop(compact(name), ("",))[0] != n:
-            raise ValueError("equibase_card_mismatch")
+        if card:
+            matched = by_name.pop(horse_key(name), None)
+            if not matched or matched[0] != n:
+                raise ValueError("equibase_card_mismatch")
+            name = matched[1]
         status = "dead_heat" if ranks[rank] > 1 else "finished"
         participants.append(
             participant(n, name, rank, status if rank is not None else "did_not_finish")
         )
-    scratch = re.search(r"^Scratched Horse\(s\):\s*(.+)$", text, re.M)
-    scratches = (
-        [re.sub(r"\s*\([^()]+\)\s*$", "", s).strip() for s in scratch[1].split(",")]
-        if scratch
-        else []
-    )
-    if len(scratches) != len(by_name) or {compact(n) for n in scratches} != set(
+    scratches = _scratched_horses(text)
+    if len(scratches) != len(by_name) or {horse_key(n) for n in scratches} != set(
         by_name
     ):
         raise ValueError("equibase_scratches_mismatch")

@@ -3019,7 +3019,7 @@ def _validate_multisource_claim(*, claim, now, required_data_kinds=()):
 
 
 def finish_multisource_claim(
-    *, claim, now, success, reason_code="", observation_hashes=None, retry_at=None, parser_version=""
+    *, claim, now, success, reason_code="", observation_hashes=None, retry_at=None, parser_version="", equibase_reason=""
 ):
     """领取者只结束自身来源；失败授权备用来源，成功后才粘滞换源。"""
     from stable.services.race_data_source_adapters import load_multisource_policy
@@ -3064,6 +3064,13 @@ def finish_multisource_claim(
             else:
                 diagnostic = failure_state(checkpoint.failure_diagnostic, reason=reason_code, now=now,
                     parser_version=parser_version, evidence=evidence)
+                if equibase_reason:
+                    secondary = failure_state(
+                        (checkpoint.failure_diagnostic or {}).get("equibase", {}),
+                        reason=equibase_reason, now=now, parser_version="equibase-standard-pdf", evidence={},
+                    )
+                    diagnostic["equibase"] = secondary
+                    diagnostic["needs_attention"] |= secondary["needs_attention"]
                 checkpoint.failure_diagnostic = diagnostic
                 checkpoint.consecutive_failures = checkpoint.consecutive_failures + 1 if diagnostic["fault"] else 0
                 checkpoint.circuit_reason = reason_code[:64]

@@ -105,10 +105,9 @@ class AutomaticChartTests(TestCase):
             path = Path(folder) / "equibase" / (digest + ".pdf")
             path.parent.mkdir()
             path.write_bytes(data)
-            self.assertEqual(eq.archived_chart(race, "KEE", 8), (data, NOW))
+            self.assertEqual(eq.archived_chart(race, "KEE", 8), (data, NOW, ref["url"]))
             ref.pop("fetched_at")
-            with self.assertRaisesRegex(ValueError, "archive_clock"):
-                eq.archived_chart(race, "KEE", 8)
+            self.assertIsNone(eq.archived_chart(race, "KEE", 8))
             path.write_bytes(b"%PDF-other")
             with self.assertRaisesRegex(ValueError, "校验"):
                 eq.archived_chart(race, "KEE", 8)
@@ -125,6 +124,21 @@ class AutomaticChartTests(TestCase):
         race.race_datetime = None
         race.source_refs.pop("us_race_metadata")
         self.assertIsNone(eq.chart_target(race, NOW))
+
+    def test_linked_historical_occurrence_disagreement_skips_chart(self):
+        from stable.models import HistoricalRaceEventTarget
+        race = event()
+        HistoricalRaceEventTarget(event=race, country_region=race.country_region, local_date=race.local_date,
+            racecourse=race.racecourse, expectation_status="held",
+            source_refs={"us_target_v1": {"venue": "KEE", "race_number": 7}})
+        self.assertIsNone(eq.chart_target(race, NOW, f"KEE:{race.local_date}:8"))
+
+    def test_delayed_actual_start_without_winning_time_uses_five_minutes(self):
+        race = event()
+        race.source_refs["us_race_metadata"] = dict(external_race_id=f"KEE:{race.local_date}:8",
+            off_time=(NOW - timedelta(minutes=5)).isoformat())
+        self.assertIsNone(eq.chart_target(race, NOW + timedelta(minutes=29, seconds=59)))
+        self.assertEqual(eq.chart_target(race, NOW + timedelta(minutes=30)), ("KEE", 8))
 
     def test_repeated_attempt_uses_later_of_both_deadlines(self):
         a, b = event(), event(9)
@@ -188,6 +202,13 @@ class EquibaseParallelLookupTests(TransactionTestCase):
 
 
 class ChartParsingTests(TestCase):
+    def test_wrapped_scratch_section_includes_all_horses(self):
+        from stable.services.equibase_chart import _scratched_horses
+
+        section = ("Scratched Horse(s): Example Bay (Trainer), Silent Tactic (Veterinarian),\n"
+                   "The Puma (Trainer)\nTotal WPS Pool: $1,000\nPgm Horse Win Place")
+        self.assertEqual(_scratched_horses(section), ["Example Bay", "Silent Tactic", "The Puma"])
+
     def test_official_identity_and_roster_required(self):
         from pathlib import Path
         from datetime import date
@@ -209,6 +230,9 @@ class ChartParsingTests(TestCase):
         )
         rows, winning = parse_pdf(raw, **args)
         self.assertEqual(winning, "1:40.20")
+        suffix_card = [(n, h + " (IRE)" if n == "2" else h) for n, h in args["card"]]
+        checked, _ = parse_pdf(raw, **{**args, "card": suffix_card})
+        self.assertEqual(checked[0]["horse_name"], "Example Bay (IRE)")
         self.assertEqual(
             [(r["number"], r["reported_finish_position"]) for r in rows],
             [("2", 1), ("1", 2), ("3", None)],
@@ -219,6 +243,7 @@ class ChartParsingTests(TestCase):
             {"day": NOW.date()},
             {"race_name": "Other Stakes"},
             {"race_name": "River Stakes"},
+            {"race_name": "City Stakes"},
             {"card": args["card"][:2]},
             {"card": []},
         ):
@@ -291,8 +316,15 @@ class ChartTransportTests(TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "equibase_not_pdf"):
                 fetch(a, 8, NOW)
-            with self.assertRaisesRegex(ValueError, "equibase_cooldown"):
-                fetch(b, 9, NOW)
-        self.assertEqual(request.call_count, 1)
-        self.assertEqual(OperationLog.objects.count(), 1)
-        self.assertEqual(RaceDataTransportCapacityLedger.objects.get().request_count, 1)
+            at_29 = NOW + timedelta(minutes=29)
+            with patch.object(eq, "database_now", return_value=at_29), patch("django.utils.timezone.now",return_value=at_29):
+                with self.assertRaisesRegex(ValueError, "equibase_cooldown"):
+                    fetch(b, 9, at_29)
+            self.assertEqual(RaceDataTransportCapacityLedger.objects.get().request_count, 1)
+            at_30 = NOW + timedelta(minutes=30)
+            with patch.object(eq, "database_now",return_value=at_30), patch("django.utils.timezone.now",return_value=at_30):
+                with self.assertRaisesRegex(ValueError, "equibase_not_pdf"):
+                    fetch(b, 9, at_30)
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(OperationLog.objects.count(), 2)
+        self.assertEqual(RaceDataTransportCapacityLedger.objects.get().request_count, 2)

@@ -600,7 +600,7 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
     import requests
     import time as clock
     from email.utils import parsedate_to_datetime
-    from .race_data_sync_providers import _get_or_fetch_shared_snapshot, _ProviderSyncError
+    from .race_data_sync_providers import _get_or_fetch_shared_snapshot, _ProviderSyncError, _MAX_RESPONSE_BYTES
     from .race_events import (ensure_race_live_host_budget_floor, reserve_race_live_host_request,
                               record_race_live_host_outcome)
     validator(url)
@@ -674,10 +674,11 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
                     raise JraFetchError('jra_content_type_rejected')
                 if pdf_only and content_type != 'application/pdf':
                     raise JraFetchError('equibase_not_pdf')
+                byte_limit = _MAX_RESPONSE_BYTES if pdf_only else (8 if binary else 2)*1024*1024
                 body = bytearray()
                 for chunk in response.iter_content(16384):
                     body.extend(chunk)
-                    if len(body) > (8 if binary else 2)*1024*1024 or clock.monotonic()-started > 20:
+                    if len(body) > byte_limit or clock.monotonic()-started > 20:
                         raise JraFetchError('jra_response_limit')
                 raw = bytes(body)
                 if pdf_only and not raw.startswith(b'%PDF-'):
