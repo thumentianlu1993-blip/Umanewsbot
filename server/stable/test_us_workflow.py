@@ -54,6 +54,52 @@ class USWorkflowTests(TestCase):
         result=run_multisource_claim(claim=claims[0],now=NOW,fetcher=self.fetch)
         self.assertTrue(result['processed'],result)
 
+    @override_settings(RACE_DATA_SYNC_US_EQUIBASE_RESULTS_ENABLED=True)
+    def test_live_result_claim_gets_single_official_pdf_after_primary_gap(self):
+        from copy import deepcopy
+        from unittest.mock import MagicMock
+        payload = deepcopy(self.policy.payload)
+        payload['routes'][0]['allowed_hosts'].append('www.equibase.com')
+        payload['routes'][0]['allowed_path_prefixes'].append('/static/chart/')
+        policy = parse_multisource_policy(payload, now=NOW)
+        self.event.race_datetime = datetime(2026,11,7,20,tzinfo=timezone.utc)
+        self.event.save(update_fields=['race_datetime'])
+        for number, name in [('1','Example Grey'),('2','Example Bay'),('3','Example Chestnut')]:
+            self.event.runners.create(horse_number=number,horse_name=name)
+        pdf = (FIXTURES/'equibase-synthetic.pdf').read_bytes()
+        http = MagicMock(status_code=200, headers={'Content-Type':'application/pdf'})
+        http.__enter__.return_value = http
+        http.iter_content.return_value = [pdf]
+        from tempfile import TemporaryDirectory
+        from stable.test_race_data_sync_providers import RaceDataTransportCapacityTests
+        capacity = dict(RaceDataTransportCapacityTests._overridden_settings)
+        directory = self.enterContext(TemporaryDirectory())
+        capacity['RACE_DATA_RAW_ARTIFACT_ROOTS'] = (directory,)
+        self.enterContext(override_settings(**capacity))
+        with patch('stable.services.race_data_source_adapters.load_multisource_policy',return_value=policy), patch(
+                'stable.services.us_race_source.fetch_us_observation',side_effect=ValueError('not_published')), patch(
+                'stable.services.equibase_lookup.database_now',return_value=NOW), patch(
+                'requests.get',return_value=http) as request:
+            decision = attach_multisource_observation(self.value,policy=policy,now=NOW)
+            self.assertIn(decision.action,{'acquired','attached'},decision)
+            claim, = claim_multisource_events(event_ids=[self.event.pk],now=NOW,historical=True)
+            result = run_multisource_claim(claim=claim,now=NOW)
+        self.assertTrue(result['processed'],result)
+        from stable.services.race_pre_race import _fetch_bounded_html
+        # 同一个快照可再次离线读取，额度和请求数都保持为 1。
+        url = request.call_args.args[0]
+        with patch("requests.get",side_effect=AssertionError("cache issued HTTP")):
+            cached = _fetch_bounded_html(url,now=NOW,provider="us_racing",region="united_states",
+                validator=lambda candidate:None,enabled=lambda:True,binary=True,pdf_only=True,
+                reserve_request=lambda host:self.fail("cache consumed cooldown"))
+        self.assertEqual(cached,pdf)
+        request.assert_called_once_with('https://www.equibase.com/static/chart/2026/usa/cd/20261107-usa-cd-8-d.standard.pdf',
+            timeout=(5,15),allow_redirects=False,stream=True)
+        self.assertEqual(self.event.results.get(reported_finish_position=1).horse_name,'Example Bay')
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs['us_race_metadata']['winning_time'],'1:40.20')
+        self.assertEqual(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').count(),1)
+
     def test_no_prior_card_complete_final_roster_publishes_and_replays(self):
         from stable.services.race_information_display import row_fields
         self.assertFalse(self.event.runners.exists())

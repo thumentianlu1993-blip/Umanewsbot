@@ -577,7 +577,7 @@ def publication_authority(*, binding, enrollment):
     )
 
 
-def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None):
+def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", url_hint=None, allow_equibase=False):
     """从受审旧卡或来源身份开始；seed和结果都重新核验当前页，事务外取数。"""
     from stable.services.race_source_identity import seed_evidence, seed_receipt
 
@@ -590,8 +590,27 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
     independent_card = None
     if route.provider == 'us_racing':
         from .us_race_source import fetch_us_observation
-        value = fetch_us_observation(event=event, route=route, now=now,
-            fetcher=fetcher or fetch_source_page, kind=kind)
+        try:
+            value = fetch_us_observation(event=event, route=route, now=now,
+                fetcher=fetcher or fetch_source_page, kind=kind)
+        except (ValueError, OSError) as exc:
+            from .equibase_lookup import fallback_observation
+            # 单场缺报或主来源不可用；冲突、权限与容量错误继续由原任务处理。
+            from .race_collection_failures import category, safe_code
+            missing = category(str(exc)) in {"not_published", "incomplete", "network", "access"} or str(exc) in {
+                "jra_http_404", "us_independent_runner_count_missing", "us_nsa_entries_missing",
+            }
+            if not (allow_equibase and kind == "result" and missing):
+                raise
+            try:
+                value = fallback_observation(event, route, source, now)
+            except ValueError as fallback_error:
+                # 等待备用来源的冷却期间，主来源继续使用原有轮询周期。
+                import logging
+                logging.getLogger(__name__).info("Equibase fallback event=%s reason=%s", event.pk, safe_code(str(fallback_error)))
+                raise exc from fallback_error
+            if value is None:
+                raise
         chain = [value['canonical_url']]
     elif route.provider == "the_racing_api":
         value = fetch_tra_observation(
@@ -973,6 +992,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 route=route,
                 now=now,
                 fetcher=fetcher,
+                allow_equibase=fetcher is None and archive_receipt is None,
                 kind="result" if "result" in claim.data_kinds else "racecard",
             )
         from stable.services.race_source_identity import resolve_observation
@@ -1005,6 +1025,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
         )
         if route.provider == 'us_racing' and value.get('us_race_metadata'):
             provenance['us_race_metadata'] = value['us_race_metadata']
+            if value.get('result_source') == 'equibase':
+                provenance['result_source'] = 'equibase'
         if route.provider=='the_racing_api' and route.region=='united_kingdom' and value.get('uk_race_metadata'):
             provenance['uk_race_metadata']=value['uk_race_metadata']
         if archive_receipt is not None:

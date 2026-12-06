@@ -1,277 +1,274 @@
-from datetime import date, timedelta
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone as tz
+from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
 from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase
-from django.urls import reverse
-from django.utils import timezone
+from django.urls import NoReverseMatch, reverse
 
-from stable.models import (
-    HistoricalRaceEventTarget,
-    OperationLog,
-    RaceEvent,
-    RaceEventResult,
-    RaceLiveHostBudget,
-    RaceSeries,
-)
+from stable.models import OperationLog, RaceEvent, RaceEventResult, RaceLiveHostBudget
+from stable.services import equibase_lookup as eq
+
+NOW = datetime(2026, 11, 21, 18, tzinfo=tz.utc)
 
 
-class EquibaseLookupTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
-        cls.staff = get_user_model().objects.create_superuser(username="chart-editor")
-        cls.event = RaceEvent.objects.create(
-            year=2024,
-            slug="elkhorn",
-            original_name="Elkhorn Stakes",
-            country_region="united_states",
-            racecourse="Keeneland",
-            local_date=date(2024, 4, 20),
-            status="finished",
-        )
-        series = RaceSeries.objects.create(
-            key="elkhorn",
-            canonical_name_original="Elkhorn S",
-            country_region="united_states",
-            review_status="approved",
-        )
-        cls.target = HistoricalRaceEventTarget.objects.create(
-            race_series=series,
-            year=2024,
-            country_region="united_states",
-            original_name="Elkhorn S",
-            racecourse="Keeneland",
-            local_date=date(2024, 4, 20),
-            resolution_status="source_unavailable",
-        )
-
-    def setUp(self):
-        self.client.force_login(self.staff)
-
-    def lookup(self, obj):
-        return reverse(f"admin:stable_{obj._meta.model_name}_equibase_lookup", args=[obj.pk])
-
-    def test_details_lead_to_local_form_and_only_post_issues_official_chart(self):
-        for obj in (self.event, self.target):
-            detail = reverse(f"admin:stable_{obj._meta.model_name}_change", args=[obj.pk])
-            self.assertContains(self.client.get(detail), self.lookup(obj))
-            self.assertNotContains(self.client.get(self.lookup(obj)), "https://www.equibase.com")
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
-        with patch("requests.sessions.Session.request", side_effect=AssertionError("server HTTP")):
-            response = self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 8})
-        self.assertEqual(response.status_code, 303)
-        self.assertEqual(
-            response["Location"],
-            "https://www.equibase.com/premium/chartEmb.cfm?track=KEE&raceDate=04/20/2024&cy=USA&rn=8",
-        )
-        self.assertEqual(response["Referrer-Policy"], "no-referrer")
-        self.assertEqual(OperationLog.objects.filter(action_type="equibase_chart_lookup").count(), 1)
-
-    def test_shared_cooldown_includes_other_races_and_expires(self):
-        self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 8})
-        self.target.local_date = date(2024, 4, 21)
-        self.target.save()
-        response = self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 6})
-        self.assertEqual(response.status_code, 429)
-        self.assertNotIn("Location", response)
-        budget = RaceLiveHostBudget.objects.get(host="www.equibase.com")
-        self.assertEqual(budget.min_interval_ms, 3_600_000)
-        remaining = budget.next_allowed_at - timezone.now()
-        self.assertGreater(remaining, timedelta(minutes=59))
-        self.assertLessEqual(remaining, timedelta(hours=1))
-        RaceLiveHostBudget.objects.filter(pk=budget.pk).update(
-            next_allowed_at=timezone.now() - timedelta(seconds=1)
-        )
-        self.assertEqual(
-            self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 6}).status_code,
-            303,
-        )
-
-    def test_weekly_budget_uses_last_lookup_as_start_of_hour(self):
-        week = timedelta(days=7)
-        for elapsed, status in ((timedelta(minutes=30), 429), (timedelta(hours=1), 303)):
-            with self.subTest(elapsed=elapsed):
-                last_lookup = timezone.now() - elapsed
-                budget, _ = RaceLiveHostBudget.objects.update_or_create(
-                    host="www.equibase.com",
-                    defaults={"min_interval_ms": 604_800_000, "next_allowed_at": last_lookup + week},
-                )
-                response = self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 8})
-                self.assertEqual(response.status_code, status)
-                budget.refresh_from_db()
-                self.assertEqual(budget.min_interval_ms, 3_600_000)
-                if status == 429:
-                    self.assertEqual(budget.next_allowed_at, last_lookup + timedelta(hours=1))
-
-    def test_ineligible_and_invalid_requests_never_reserve(self):
-        for payload in ({"track": "CD", "race_number": 8}, {"track": "KEE", "race_number": 0}):
-            self.assertNotIn("Location", self.client.post(self.lookup(self.event), payload))
-        self.event.source_refs = {
-            "us_target_v1": {"venue": "KEE", "local_date": "2024-04-20", "source_race_id": "8"}
-        }
-        self.event.save()
-        self.assertNotIn(
-            "Location", self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 7})
-        )
-        RaceEventResult.objects.create(event=self.event, finish_position=1, horse_name="Silver Knott")
-        self.assertNotIn(
-            "Location", self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 8})
-        )
-        for attr, value in (
-            ("expectation_status", "cancelled"),
-            ("country_region", "france"),
-            ("local_date", date(2099, 1, 1)),
-        ):
-            with self.subTest(attr=attr):
-                HistoricalRaceEventTarget.objects.filter(pk=self.target.pk).update(**{attr: value})
-                self.assertNotIn(
-                    "Location",
-                    self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 8}),
-                )
-                HistoricalRaceEventTarget.objects.filter(pk=self.target.pk).update(
-                    **{attr: getattr(self.target, attr)}
-                )
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
-
-    def test_existing_chart_or_corrupt_archive_never_uses_network_slot(self):
-        from hashlib import sha256
-
-        body = b"%PDF-1.4\narchived test chart\n%%EOF"
-        with TemporaryDirectory() as root, self.settings(RACE_DATA_RAW_ARTIFACT_ROOTS=(root,)):
-            digest = sha256(body).hexdigest()
-            self.target.source_refs = {
-                "official_result_chart": {
-                    "provider": "equibase",
-                    "sha256": digest,
-                    "race_number": 8,
-                    "url": "https://www.equibase.com/premium/chartEmb.cfm?rn=8&cy=USA&track=KEE&raceDate=04%2F20%2F2024",
-                }
+def event(number=8):
+    return RaceEvent.objects.create(
+        year=2026,
+        slug=f"chart-{number}",
+        original_name="Example Stakes",
+        country_region="united_states",
+        racecourse="Keeneland",
+        timezone_name="America/New_York",
+        status="scheduled",
+        local_date=NOW.date(),
+        race_datetime=NOW - timedelta(minutes=35),
+        source_refs={
+            "us_target_v1": {
+                "provider": "toba",
+                "candidate_key": f"bound-{number}",
+                "venue": "KEE",
+                "local_date": NOW.date().isoformat(),
+                "source_race_id": str(number),
+                "race_name": "Example Stakes",
             }
-            self.target.save()
-            path = Path(root) / "equibase" / (digest + ".pdf")
-            path.parent.mkdir()
-            for contents, expected in ((body, 200), (b"broken", 409)):
-                path.write_bytes(contents)
-                response = self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 8})
-                self.assertEqual(response.status_code, expected)
-                if expected == 200:
-                    self.assertEqual(response.content, body)
-                    self.assertEqual(response["Content-Type"], "application/pdf")
-                self.assertFalse(RaceLiveHostBudget.objects.exists())
-            self.assertNotIn(
-                "Location",
-                self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 7}),
-            )
-            self.assertFalse(RaceLiveHostBudget.objects.exists())
+        },
+    )
 
-    def test_bindings_on_linked_target_and_event_are_both_respected(self):
-        self.target.event = self.event
-        self.target.source_refs = {
-            "us_target_v1": {"venue": "KEE", "local_date": "2024-04-20", "source_race_id": "8"}
-        }
-        self.target.save()
-        for obj in (self.event, self.target):
-            self.assertNotIn(
-                "Location", self.client.post(self.lookup(obj), {"track": "KEE", "race_number": 7})
-            )
-        self.event.source_refs = {"track_code": "CD"}
-        self.event.save()
+
+class AutomaticChartTests(TestCase):
+    def test_no_manual_query_route(self):
+        for model in ("raceevent", "historicalraceeventtarget"):
+            with self.assertRaises(NoReverseMatch):
+                reverse(f"admin:stable_{model}_equibase_lookup", args=[1])
+
+    def test_first_lookup_window_and_stop_conditions(self):
+        race = event()
+        self.assertIsNone(eq.chart_target(race, NOW - timedelta(microseconds=1)))
+        self.assertEqual(eq.chart_target(race, NOW), ("KEE", 8))
+        for status in ("postponed", "cancelled"):
+            race.status = status
+            self.assertIsNone(eq.chart_target(race, NOW))
+        race.status = "finished"
+        self.assertIsNone(eq.chart_target(race, NOW + timedelta(days=7)))
+        RaceEventResult.objects.create(
+            event=race, horse_name="Winner", finish_position=1, is_confirmed=True
+        )
+        self.assertIsNone(eq.chart_target(race, NOW))
+
+    def test_two_clocks_use_last_admitted_attempt_and_skip_rejected_requests(self):
+        a, b = event(), event(9)
+        for race, minutes, ok in [
+            (a, 0, True),
+            (b, 29, False),
+            (b, 30, True),
+            (a, 59, False),
+            (a, 60, True),
+        ]:
+            with self.subTest(race=race.pk, minutes=minutes):
+                with patch.object(
+                    eq, "database_now", return_value=NOW + timedelta(minutes=minutes)
+                ):
+                    if ok:
+                        self.assertTrue(
+                            eq.reserve_chart(
+                                race,
+                                "KEE",
+                                int(race.source_refs["us_target_v1"]["source_race_id"]),
+                            ).reserved
+                        )
+                    else:
+                        with self.assertRaisesRegex(ValueError, "cooldown"):
+                            eq.reserve_chart(
+                                race,
+                                "KEE",
+                                int(race.source_refs["us_target_v1"]["source_race_id"]),
+                            )
         self.assertEqual(
-            self.client.post(self.lookup(self.target), {"track": "KEE", "race_number": 8}).status_code,
-            404,
+            OperationLog.objects.filter(action_type="equibase_chart_lookup").count(), 3
         )
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
 
-    def test_conflicting_linked_archive_url_rejects_both_entries(self):
-        from stable.services.equibase_lookup import official_chart_url
-
-        self.target.event = self.event
-        for obj, number in ((self.target, 8), (self.event, 7)):
-            obj.source_refs = {
-                "official_result_chart": {
-                    "provider": "equibase",
-                    "sha256": "a" * 64,
-                    "url": official_chart_url(obj.local_date, "KEE", number),
-                }
-            }
-            obj.save()
-        for obj in (self.event, self.target):
-            self.assertEqual(
-                self.client.post(self.lookup(obj), {"track": "KEE", "race_number": 8}).status_code, 409
-            )
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
-
-    def test_audited_duplicate_is_ineligible(self):
-        from stable.models import RaceEventProductCanonicalLink
-
-        canonical = RaceEvent.objects.create(
-            year=2024,
-            slug="canonical",
-            country_region="united_states",
-            racecourse="Keeneland",
-            local_date=date(2024, 4, 20),
-            status="finished",
+    def test_actual_finish_takes_precedence_over_estimate_and_missing_time_skips(self):
+        race = event()
+        race.source_refs["us_race_metadata"] = dict(
+            external_race_id=f"KEE:{race.local_date}:8",
+            off_time=(NOW - timedelta(minutes=32)).isoformat(),
+            winning_time="2:30.00",
         )
-        RaceEventResult.objects.create(event=canonical, finish_position=1, horse_name="Silver Knott")
-        RaceEventProductCanonicalLink.objects.create(
-            duplicate_event=self.event,
-            canonical_event=canonical,
-            identity_sha256="a" * 64,
-            manifest_sha256="b" * 64,
-            approved_by=self.staff,
-            approved_at=timezone.now(),
-        )
-        self.assertEqual(
-            self.client.post(self.lookup(self.event), {"track": "KEE", "race_number": 8}).status_code,
-            404,
-        )
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
+        self.assertIsNone(eq.chart_target(race, NOW))
+        self.assertEqual(eq.chart_target(race, NOW + timedelta(seconds=30)), ("KEE", 8))
+        race.race_datetime = None
+        race.source_refs.pop("us_race_metadata")
+        self.assertIsNone(eq.chart_target(race, NOW))
 
-    def test_permission_and_csrf_required_to_consume_budget(self):
-        from django.contrib.auth.models import Permission
-        from django.test import Client
+    def test_repeated_attempt_uses_later_of_both_deadlines(self):
+        a, b = event(), event(9)
+        for race, n, minutes, ok in [
+            (a, 8, 0, True),
+            (b, 9, 45, True),
+            (a, 8, 60, False),
+            (a, 8, 75, True),
+        ]:
+            with patch.object(
+                eq, "database_now", return_value=NOW + timedelta(minutes=minutes)
+            ):
+                if ok:
+                    self.assertTrue(eq.reserve_chart(race, "KEE", n).reserved)
+                else:
+                    with self.assertRaisesRegex(ValueError, "cooldown"):
+                        eq.reserve_chart(race, "KEE", n)
 
-        url = self.lookup(self.target)
-        protected = Client(enforce_csrf_checks=True)
-        protected.force_login(self.staff)
-        self.assertEqual(protected.post(url, {"track": "KEE", "race_number": 8}).status_code, 403)
-        viewer = get_user_model().objects.create_user(username="chart-viewer", is_staff=True)
-        viewer.user_permissions.add(Permission.objects.get(codename="view_historicalraceeventtarget"))
-        self.client.force_login(viewer)
-        self.assertEqual(self.client.post(url, {"track": "KEE", "race_number": 8}).status_code, 403)
-        self.assertFalse(RaceLiveHostBudget.objects.exists())
+    def test_old_manual_query_counts_for_both_clocks(self):
+        a, b = event(), event(9)
+        RaceLiveHostBudget.objects.create(
+            host=eq.HOST,
+            min_interval_ms=3600000,
+            next_allowed_at=NOW + timedelta(minutes=30),
+        )
+        OperationLog.objects.create(
+            action_type="equibase_chart_lookup",
+            target_type="historicalraceeventtarget",
+            target_id="123",
+            detail=f"KEE {a.local_date} Race 8",
+            created_at=NOW - timedelta(minutes=30),
+        )
+        with patch.object(eq, "database_now", return_value=NOW):
+            with self.assertRaisesRegex(ValueError, "cooldown"):
+                eq.reserve_chart(a, "KEE", 8)
+            self.assertTrue(eq.reserve_chart(b, "KEE", 9).reserved)
 
 
 @skipUnless(connection.vendor == "postgresql", "需要 PostgreSQL 行锁")
 class EquibaseParallelLookupTests(TransactionTestCase):
-    def test_two_sessions_starting_with_empty_budget_issue_one_lookup(self):
-        from concurrent.futures import ThreadPoolExecutor
-        from threading import Barrier
-        from stable.services.equibase_lookup import reserve_chart
-
-        record = RaceEvent.objects.create(
-            year=2024,
-            slug="parallel",
-            original_name="Elkhorn S",
-            country_region="united_states",
-            racecourse="Keeneland",
-            local_date=date(2024, 4, 20),
-            status="finished",
-        )
+    def test_concurrent_different_races_only_one_leaves(self):
+        a, b = event(), event(9)
         barrier = Barrier(2)
 
-        def reserve():
+        def run(race, n):
             try:
                 barrier.wait(timeout=10)
-                return reserve_chart(record=record, track="KEE", race_number=8, user=None)[0]
+                return eq.reserve_chart(race, "KEE", n).reserved
+            except ValueError as exc:
+                self.assertEqual(str(exc), "equibase_cooldown")
+                return False
             finally:
                 connections.close_all()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(reserve) for _ in range(2)]
-            self.assertEqual(sum(bool(f.result(timeout=12)) for f in futures), 1)
-        self.assertEqual(OperationLog.objects.filter(action_type="equibase_chart_lookup").count(), 1)
+        with (
+            patch.object(eq, "database_now", return_value=NOW),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            futures = [pool.submit(run, a, 8), pool.submit(run, b, 9)]
+            self.assertEqual(sum(f.result(timeout=15) for f in futures), 1)
+
+
+class ChartParsingTests(TestCase):
+    def test_official_identity_and_roster_required(self):
+        from pathlib import Path
+        from datetime import date
+        from stable.services.equibase_chart import parse_pdf
+
+        raw = (
+            Path(__file__).parent / "fixtures/us_flat_results/equibase-synthetic.pdf"
+        ).read_bytes()
+        args = dict(
+            day=date(2026, 11, 7),
+            track="CD",
+            number=8,
+            race_name="River City Stakes",
+            card=[
+                ("1", "Example Grey"),
+                ("2", "Example Bay"),
+                ("3", "Example Chestnut"),
+            ],
+        )
+        rows, winning = parse_pdf(raw, **args)
+        self.assertEqual(winning, "1:40.20")
+        self.assertEqual(
+            [(r["number"], r["reported_finish_position"]) for r in rows],
+            [("2", 1), ("1", 2), ("3", None)],
+        )
+        for overrides in (
+            {"number": 7},
+            {"track": "KEE"},
+            {"day": NOW.date()},
+            {"race_name": "Other Stakes"},
+            {"card": args["card"][:2]},
+            {"card": []},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                parse_pdf(raw, **{**args, **overrides})
+        with self.assertRaisesRegex(ValueError, "not_pdf"):
+            parse_pdf(b"<html>denied</html>", **args)
+
+    def test_independent_starter_count_and_no_unbound_scratches(self):
+        from pathlib import Path
+        from datetime import date
+        from stable.services.equibase_chart import parse_pdf
+
+        raw = (
+            Path(__file__).parent / "fixtures/us_flat_results/equibase-synthetic.pdf"
+        ).read_bytes()
+        args = dict(
+            day=date(2026, 11, 7),
+            track="CD",
+            number=8,
+            race_name="River City Stakes",
+            card=[],
+        )
+        with self.assertRaisesRegex(ValueError, "scratches_mismatch"):
+            parse_pdf(raw, **args, starter_count=2)
+        no_scratches = raw.replace(b"Scratched Horse", b"Unrelated Field")
+        rows, _ = parse_pdf(no_scratches, **args, starter_count=2)
+        self.assertEqual([row["number"] for row in rows], ["2", "1"])
+        with self.assertRaisesRegex(ValueError, "card_missing"):
+            parse_pdf(no_scratches, **args, starter_count=3)
+
+
+class ChartTransportTests(TestCase):
+    def test_failed_get_consumes_both_clocks_and_denial_preserves_regional_capacity(
+        self,
+    ):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import MagicMock
+        from django.test import override_settings
+        from stable.models import RaceDataTransportCapacityLedger
+        from stable.services.race_pre_race import _fetch_bounded_html
+        from stable.test_race_data_sync_providers import RaceDataTransportCapacityTests
+
+        a, b = event(), event(9)
+        capacity = dict(RaceDataTransportCapacityTests._overridden_settings)
+        capacity["RACE_DATA_RAW_ARTIFACT_ROOTS"] = (
+            self.enterContext(TemporaryDirectory()),
+        )
+        self.enterContext(override_settings(**capacity))
+        response = MagicMock(status_code=200, headers={"Content-Type": "text/html"})
+        response.__enter__.return_value = response
+
+        def fetch(race, number, when):
+            return _fetch_bounded_html(
+                eq.pdf_url(race.local_date, "KEE", number),
+                now=when,
+                provider="us_racing",
+                region="united_states",
+                validator=lambda url: None,
+                enabled=lambda: True,
+                binary=True,
+                pdf_only=True,
+                reserve_request=lambda host: eq.reserve_chart(race, "KEE", number),
+            )
+
+        with (
+            patch("django.utils.timezone.now", return_value=NOW),
+            patch.object(eq, "database_now", return_value=NOW),
+            patch("requests.get", return_value=response) as request,
+        ):
+            with self.assertRaisesRegex(ValueError, "equibase_not_pdf"):
+                fetch(a, 8, NOW)
+            with self.assertRaisesRegex(ValueError, "equibase_cooldown"):
+                fetch(b, 9, NOW)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(OperationLog.objects.count(), 1)
+        self.assertEqual(RaceDataTransportCapacityLedger.objects.get().request_count, 1)

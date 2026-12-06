@@ -582,6 +582,11 @@ def apply_data_sync_result_observation(
         )
         if event is None or control is None:
             return DataSyncResultApplyDecision("rejected", "projection_subject_missing")
+        if provenance.get('result_source') == 'equibase' and (
+            event.status in {'cancelled', 'postponed'} or event.result_confirmed_at or event.results.exists()
+            or control.current_result_revision_id
+        ):
+            return DataSyncResultApplyDecision("rejected", "equibase_no_longer_due")
         if 'france_basic_sha256' in observation.normalized_payload or 'france_basic_v1' in provenance:
             from .france_basic_fields import validate_basic
             try:

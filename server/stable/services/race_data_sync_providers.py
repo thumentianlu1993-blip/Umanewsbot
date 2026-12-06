@@ -416,6 +416,7 @@ def _get_or_fetch_shared_snapshot(
     sleeper: Callable[[float], Any],
     fetcher: Callable[[], tuple[dict[str, Any], int, int]],
     waiter_max_polls: int = _SNAPSHOT_WAITER_MAX_POLLS,
+    reserve_on_miss: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str]:
     cache_key = build_snapshot_cache_key(
         provider=provider,
@@ -485,15 +486,20 @@ def _get_or_fetch_shared_snapshot(
         else ""
     )
     try:
-        capacity = reserve_race_data_transport_capacity(
-            provider=provider,
-            region_code=region,
-            now=decision_now,
-            proposed_requests=proposed_requests,
-            max_response_bytes_per_request=_MAX_RESPONSE_BYTES,
-        )
-        if not capacity.allowed:
-            raise _ProviderSyncError(capacity.reason_code)
+        # 单场来源还需抢占跨场时隙。拒绝时同时退回本次区域容量，命中缓存时两者均不消耗。
+        from contextlib import nullcontext
+        with transaction.atomic() if reserve_on_miss else nullcontext():
+            capacity = reserve_race_data_transport_capacity(
+                provider=provider,
+                region_code=region,
+                now=decision_now,
+                proposed_requests=proposed_requests,
+                max_response_bytes_per_request=_MAX_RESPONSE_BYTES,
+            )
+            if not capacity.allowed:
+                raise _ProviderSyncError(capacity.reason_code)
+            if reserve_on_miss:
+                reserve_on_miss()
         payload, page_count, item_count = fetcher()
         completed_at = _safe_clock_value(clock=clock, fallback=decision_now)
         _artifact_path, artifact_sha256 = _write_snapshot_artifact(

@@ -595,7 +595,7 @@ def _reserve_pre_race_request(host):
     raise JraFetchError('jra_host_' + reservation.reason, reservation.next_allowed_at)
 
 
-def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binary=False):
+def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binary=False, reserve_request=None, pdf_only=False):
     """Bounded official HTTP, shared snapshot lease and existing host budget."""
     import requests
     import time as clock
@@ -619,16 +619,27 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
         from .france_browser_transport import browser_document_budget
         document_budget = browser_document_budget(url)
 
-    def fetch():
-        nonlocal failure
-        host = urlsplit(url).hostname
-        ensure_race_live_host_budget_floor(host=host, minimum_interval_ms=2000)
+    reservation = None
+
+    def reserve_single_document():
+        nonlocal reservation, failure
         try:
-            for _ in range(document_budget):
-                reservation = _reserve_pre_race_request(host)
+            reservation = reserve_request(urlsplit(url).hostname)
         except JraFetchError as exc:
             failure = exc
             raise
+
+    def fetch():
+        nonlocal failure, reservation
+        host = urlsplit(url).hostname
+        if reserve_request is None:
+            ensure_race_live_host_budget_floor(host=host, minimum_interval_ms=2000)
+            try:
+                for _ in range(document_budget):
+                    reservation = _reserve_pre_race_request(host)
+            except JraFetchError as exc:
+                failure = exc
+                raise
         started, success, retry_after = clock.monotonic(), False, None
         try:
             if not enabled():
@@ -661,12 +672,16 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
                 content_type = response.headers.get('Content-Type', '').lower().split(';')[0].strip()
                 if content_type not in ({'text/html', 'application/pdf', 'application/json'} if binary else {'text/html'}):
                     raise JraFetchError('jra_content_type_rejected')
+                if pdf_only and content_type != 'application/pdf':
+                    raise JraFetchError('equibase_not_pdf')
                 body = bytearray()
                 for chunk in response.iter_content(16384):
                     body.extend(chunk)
                     if len(body) > (8 if binary else 2)*1024*1024 or clock.monotonic()-started > 20:
                         raise JraFetchError('jra_response_limit')
                 raw = bytes(body)
+                if pdf_only and not raw.startswith(b'%PDF-'):
+                    raise JraFetchError('equibase_not_pdf')
                 if binary:
                     import base64
                     success = True
@@ -707,9 +722,10 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
         scope_key = ('bytes:' + hashlib.sha256(url.encode()).hexdigest() if binary else
                      url if len(url) <= 128 else 'html:' + hashlib.sha256(url.encode()).hexdigest())
         payload, _ = _get_or_fetch_shared_snapshot(provider=provider, region=region,
-            scope_key=scope_key, data_kind='racecard', registry_digest=hashlib.sha256((provider+url).encode()).hexdigest(),
+            scope_key=scope_key, data_kind='result' if pdf_only else 'racecard', registry_digest=hashlib.sha256((provider+url).encode()).hexdigest(),
             run_id=secrets.token_hex(16), now=now, proposed_requests=document_budget,
-            clock=timezone.now, sleeper=clock.sleep, fetcher=fetch, waiter_max_polls=0)
+            clock=timezone.now, sleeper=clock.sleep, fetcher=fetch, waiter_max_polls=0,
+            **({'reserve_on_miss':reserve_single_document} if reserve_request else {}))
     except _ProviderSyncError as exc:
         raise failure or JraFetchError(exc.reason_code) from exc
     if binary:

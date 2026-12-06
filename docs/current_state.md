@@ -1,3 +1,7 @@
+## 美国赛后 Equibase 自动补查候选
+
+候选将人工表单切换为美国赛果任务的缺报补查。完赛后 30 分钟可查，同场间隔 60 分钟、不同场间隔 30 分钟。默认关闭，待发布。[设计与范围](changes/equibase-automatic-results/design.md)
+
 ## 2026-12-06 美国赛事 Equibase 赛果有限补查
 
 已登记 Equibase 单场赛果来源，使用条件为网站始终免费。12 月 6 日一次查询 River City Stakes，返回访问保护页，未取得该场 Equibase 结果。另以留存的四份 Churchill Downs 单场 PDF 和 TOBA 快照核对赛事身份、出赛数和冠军，合计 55 匹次。生产采集、调度及发布链路未在本次变动。详见[逐场证据](changes/us-race-automation/equibase-result-evidence.json)。
@@ -8,7 +12,7 @@
 
 同日复用浏览器留存的官方 PDF，将 Elkhorn Stakes 写入生产历史目标 73701，关联草稿赛事 21035。独立读回核对了 9 个完赛名次、2 匹退赛、冠军用时 2:27.37 和官方成绩单链接。此次补录对 Equibase 的请求数为 0。[补录回执](changes/us-race-automation/equibase-result-evidence.json)
 
-后台补查入口已在 PR #339 实现，待发布。全站共用滚动 1 小时一次的外查额度。在本地 PostgreSQL 的并发测试中，同时提交的两个查询只有一个取得外查时隙；复用留存的 Elkhorn 成绩单通过后台表单离线返回，不消耗时隙。
+后台补查入口已随 PR #339 合并并上线。全站共用滚动 1 小时一次的外查额度。在本地 PostgreSQL 的并发测试中，同时提交的两个查询只有一个取得外查时隙；复用留存的 Elkhorn 成绩单通过后台表单离线返回，不消耗时隙。
 
 ## 2026-11-23：采集失败分类与留存（开发中，未发布）
 
