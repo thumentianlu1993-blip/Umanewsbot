@@ -1,0 +1,78 @@
+{
+  "archived_charts": {
+    "toba_sha256": "c1a4da6a527ad5ec6ddac675421e01eac9da10d5d002a53491520135018fdb2d",
+    "network_requests": 0,
+    "verified_fields": [
+      "race_identity",
+      "starter_count",
+      "winner"
+    ],
+    "races": [
+      {
+        "race": "KENTUCKY DERBY PRESENTED BY WOODFORD RESERVE",
+        "date": "2026-05-02",
+        "track": "CD",
+        "race_number": 12,
+        "count": 18,
+        "winner": "Golden Tempo",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=12&BorP=P&TID=CD&CTRY=USA&DT=5/2/2026&DAY=D&STYLE=EQB",
+        "sha256": "ef8f02bdbc4fc9c8b7dabc45308f64df8ef37c50305898b227eb39fe3c0de9da",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260502-usa-cd-12-d.standard.pdf",
+        "file": "derby_r12.pdf"
+      },
+      {
+        "race": "LONGINES KENTUCKY OAKS",
+        "date": "2026-05-01",
+        "track": "CD",
+        "race_number": 13,
+        "count": 13,
+        "winner": "Always a Runner",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=13&BorP=P&TID=CD&CTRY=USA&DT=5/1/2026&DAY=D&STYLE=EQB",
+        "sha256": "1ae5e46caac8c5cc62d7c7642c049269aebb38aa0ff6cb4087dc503f78eb7da4",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260501-usa-cd-13-d.standard.pdf",
+        "file": "oaks_r13.pdf"
+      },
+      {
+        "race": "EDGEWOOD S. PRESENTED BY ACCENTURE",
+        "date": "2026-05-01",
+        "track": "CD",
+        "race_number": 12,
+        "count": 13,
+        "winner": "Imaginationthelady",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=12&BorP=P&TID=CD&CTRY=USA&DT=5/1/2026&DAY=D&STYLE=EQB",
+        "sha256": "40030daf5e4937154679e718d83ca7e30eca6291a2388822b07c70cfd09aab38",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260501-usa-cd-12-d.standard.pdf",
+        "file": "edgewood_r12.pdf"
+      },
+      {
+        "race": "PAT DAY MILE S. PRESENTED BY SAP",
+        "date": "2026-05-02",
+        "track": "CD",
+        "race_number": 8,
+        "count": 11,
+        "winner": "Crude Velocity",
+        "source_url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=8&BorP=P&TID=CD&CTRY=USA&DT=5/2/2026&DAY=D&STYLE=EQB",
+        "sha256": "67b55aefc828badafe16c64ec5586ad5e8d0599df6219aa283b9d9a1c417231b",
+        "chart_pdf_url": "https://www.equibase.com/static/chart/2026/usa/cd/20260502-usa-cd-8-d.standard.pdf",
+        "file": "patday_r8.pdf"
+      }
+    ],
+    "archive_directory": "runtime/race_event_detail_imports/2026/united-states-equibase-gap-20260707",
+    "toba_file": "server/stable/fixtures/us_automation/toba.html"
+  },
+  "live_probe": {
+    "url": "https://www.equibase.com/premium/eqbPDFChartPlus.cfm?RACE=8&BorP=P&TID=CD&CTRY=USA&DT=11/7/2026&DAY=D&STYLE=EQB",
+    "requests": 1,
+    "follow_redirects": false,
+    "retries": 0,
+    "status": 200,
+    "content_type": "text/html; charset=UTF-8",
+    "size": 5871,
+    "sha256": "d00bfb50253fe588e47abf71a0f53dbec6af15ed4f1732f83c34663ad5bf945d",
+    "pdf": false,
+    "title": "Pardon Our Interruption",
+    "at": "2026-12-06T09:46:02.997530+00:00",
+    "race": "River City Stakes",
+    "outcome": "challenge_no_result"
+  }
+}

@@ -89,7 +89,8 @@
 | 用途 | 来源 | URL / 说明 |
 |---|---|---|
 | 年度全集/赛程 | TOBA/AGSC American Graded Stakes 官方年表 | `https://toba.org/graded-stakes/{year}-races/` |
-| 赛果 | Equibase chart（防护页时不可批量）→ Horse Racing Nation 兜底 | 既有 adapter `us_hrn_detail` + `us_equibase_results`（PDF）；HRN 不公开结果块的大赛只入出马表 |
+| 赛果补查 | Equibase 单场官方 chart | 网站须始终免费。仅限极低频次的赛果查询，优先复用留存 PDF。可用单场链接、文件摘要及本次访问结果见[来源核验清单](changes/us-race-automation/equibase-result-evidence.json)。 |
+| 平地赛果 | DRF chart 与既有合格补源 | [美国平地赛果采集](changes/us-race-automation/flat_results.md)。历史流程保留 HRN 备用入口 `us_hrn_detail`，HRN 缺结果块时仅采用出马表。 |
 | 交叉验证 | ICS 美国章节 / DRF | |
 | 赛历公布节奏 | 前一年末 TOBA 年表 | |
 | TRA 路线 | 北美全量属 regional add-on（未购） | 主用既有源；standing policy 已有 united_states TRA 路线 |

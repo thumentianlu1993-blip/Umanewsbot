@@ -1,6 +1,6 @@
-## 2026-12-06 美国赛事 Equibase 使用洽谈中
+## 2026-12-06 美国赛事 Equibase 赛果有限补查
 
-Equibase 主站及子域已恢复候选来源资格，正式使用等待用户进一步通知。美国赛前采集报告将其列为待启用来源。详见[来源决策](decisions.md#2026-12-06-equibase-恢复为美国赛事候选来源)。
+已登记 Equibase 单场赛果来源，使用条件为网站始终免费。12 月 6 日一次查询 River City Stakes，返回访问保护页，未取得该场 Equibase 结果。另以留存的四份 Churchill Downs 单场 PDF 和 TOBA 快照核对赛事身份、出赛数和冠军，合计 55 匹次。生产采集、调度及发布链路未在本次变动。详见[逐场证据](changes/us-race-automation/equibase-result-evidence.json)。
 
 ## 2026-11-23：采集失败分类与留存（开发中，未发布）
 
