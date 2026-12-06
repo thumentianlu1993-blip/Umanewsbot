@@ -200,6 +200,7 @@ def chart_target(event, now, external_id=None):
         or event.results.exists()
         or RaceResultObservation.objects.filter(source_identity__event=event,
             normalized_payload__external_race_id=f"{track}:{event.local_date}:{number}",
+            primary_revisions__kind="result", primary_revisions__event=event,
             result_phase__in=("official", "corrected"), field_provenance__roster_complete=True,
             normalized_payload__race_status="complete", error_code="").exists()
         or event.divisions.exists()
@@ -309,12 +310,13 @@ def _enabled(route):
     )
 
 
-def fallback_observation(event, route, source, now, claim):
-    from .equibase_chart import parse_pdf
+def fallback_observation(event, route, source, claim, catalogue_target=None):
+    from .equibase_chart import parse_pdf, title_key
     from .race_pre_race import _fetch_bounded_html
 
     if not claim or not source or not _enabled(route):
         return None
+    now = timezone.now()
     target = chart_target(event, now, source.external_race_id)
     if not target:
         return None
@@ -330,20 +332,39 @@ def fallback_observation(event, route, source, now, claim):
         return None
     card = list(event.runners.values_list("horse_number", "horse_name"))
     from .race_data_source_adapters import canonical_sha
+    from .us_flat_results import horse_key
 
-    catalogue = None
-    count = str(binding.get("field_size_raw", ""))
-    if (
-        binding.get("provider") == "toba"
-        and binding.get("source_url")
-        == f"https://toba.org/graded-stakes/{event.local_date.year}-races/"
-        and route.permits_url(binding["source_url"])
-        and re.fullmatch("[0-9a-f]{64}", str(binding.get("raw_sha256", "")))
-    ):
-        catalogue = {"url": binding["source_url"], "sha256": binding["raw_sha256"]}
-    if catalogue and count and not re.fullmatch(r"[1-9][0-9]?", count):
-        raise ValueError("equibase_catalogue_count")
-    if not card and not (catalogue and count):
+    if card and (any(not re.fullmatch(r"[1-9][0-9]*[A-Za-z]?", str(n)) or not horse_key(name) for n, name in card)
+            or len({horse_key(name) for _, name in card}) != len(card)
+            or len({str(n) for n, _ in card}) != len(card)):
+        return None
+
+    catalogue_sources, counts, winners = {}, set(), set()
+    for key, target_info in (("bound_catalogue", binding), ("catalogue", catalogue_target)):
+        if not target_info or target_info.get("provider") != "toba":
+            continue
+        if (any(binding.get(k) != target_info.get(k) for k in ("provider", "venue", "candidate_key", "local_date"))
+                or target_info.get("source_race_id") and str(target_info["source_race_id"]) != str(number)
+                or title_key(track, binding["race_name"]) != title_key(track, target_info["race_name"])):
+            raise ValueError("equibase_catalogue_identity")
+        catalogue_url = target_info.get("source_url")
+        sha = target_info.get("raw_sha256", "")
+        if (catalogue_url != f"https://toba.org/graded-stakes/{event.local_date.year}-races/"
+                or not route.permits_url(catalogue_url) or not re.fullmatch("[0-9a-f]{64}", str(sha))):
+            continue
+        count_raw, winner_raw = target_info.get("field_size_raw"), target_info.get("winner")
+        if count_raw:
+            if not re.fullmatch(r"[1-9][0-9]?", str(count_raw)):
+                raise ValueError("equibase_catalogue_count")
+            counts.add(int(count_raw))
+        if winner_raw:
+            winners.add(horse_key(winner_raw))
+        if (count_raw or winner_raw) and not any(receipt["sha256"] == sha for receipt in catalogue_sources.values()):
+            catalogue_sources[key] = {"url": catalogue_url, "sha256": sha}
+    if len(counts) > 1 or len(winners) > 1:
+        raise ValueError("equibase_catalogue_conflict")
+    count = next(iter(counts), None)
+    if not card and not count:
         return None
     archive = archived_chart(event, track, number)
     acquisition_url = url
@@ -355,6 +376,7 @@ def fallback_observation(event, route, source, now, claim):
             if candidate != url:
                 raise ValueError("equibase_chart_url")
 
+        @transaction.atomic
         def validate_claim():
             from .race_data_sync_control import lock_and_validate_race_data_sync_claim_for_apply
             from .race_data_source_adapters import claim_binding
@@ -379,6 +401,7 @@ def fallback_observation(event, route, source, now, claim):
             enabled=lambda: _enabled(route),
             binary=True,
             pdf_only=True,
+            before_send=validate_claim,
             reserve_request=lambda host: reserve_chart(event, track, number, validate_claim=validate_claim),
         )
         observed = raw.observed_at
@@ -389,24 +412,21 @@ def fallback_observation(event, route, source, now, claim):
         number=number,
         race_name=binding["race_name"],
         card=card,
-        starter_count=int(count) if catalogue and count else None,
+        starter_count=count,
     )
-    if catalogue and count and sum(r["status"] != "scratched" for r in rows) != int(count):
+    if count and sum(r["status"] != "scratched" for r in rows) != count:
         raise ValueError("equibase_catalogue_count_mismatch")
-    if catalogue and binding.get("winner"):
-        from .us_flat_results import horse_key
-
-        winners = {horse_key(r["horse_name"]) for r in rows if r["reported_finish_position"] == 1}
-        if horse_key(binding["winner"]) not in winners:
-            raise ValueError("equibase_catalogue_winner_mismatch")
+    chart_winners = {horse_key(r["horse_name"]) for r in rows if r["reported_finish_position"] == 1}
+    if not winners.issubset(chart_winners):
+        raise ValueError("equibase_catalogue_winner_mismatch")
     digest = hashlib.sha256(raw).hexdigest()
     evidence = {"url": acquisition_url, "sha256": digest, "fetched_at": observed.isoformat()}
     for row in rows:
         row["field_provenance"].update(source_url=acquisition_url, source_sha256=digest)
     proof = {}
     observation_sha = digest
-    if catalogue and count:
-        sources = {"chart": evidence, "catalogue": catalogue}
+    if count:
+        sources = {"chart": evidence, **catalogue_sources}
         observation_sha = canonical_sha(
             {key: doc["sha256"] for key, doc in sources.items()}
         )
@@ -425,6 +445,7 @@ def fallback_observation(event, route, source, now, claim):
         parser_version=route.parser_version,
         external_race_id=source.external_race_id,
         canonical_url=url,
+        acquisition_url=acquisition_url,
         local_date=str(event.local_date),
         venue_key=track,
         timezone=route.timezone,

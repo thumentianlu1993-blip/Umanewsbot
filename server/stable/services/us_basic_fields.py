@@ -100,7 +100,7 @@ def apply_metadata_locked(*, event, source, observation, now, source_class):
         previous = refs.get('us_race_metadata') or {}
         if (observation.field_provenance.get('result_source') == 'equibase'
                 and previous.get('external_race_id') == meta['external_race_id']
-                and previous.get('local_date') == meta['local_date']):
+                and previous.get('local_date', meta['local_date']) == meta['local_date']):
             meta = {**meta, **previous,
                     'field_sources': {**previous.get('field_sources', {}), **meta.get('field_sources', {})},
                     'winning_time': meta.get('winning_time') or previous.get('winning_time', '')}

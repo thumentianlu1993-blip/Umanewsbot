@@ -2619,10 +2619,11 @@ def fail_snapshot_lease(
     error_code: str,
     retry_after: datetime,
     now: datetime,
+    allow_immediate_retry: bool = False,
 ) -> ControlDecision:
     _require_aware(now, "now")
     _require_aware(retry_after, "retry_after")
-    if retry_after <= now:
+    if retry_after < now or (retry_after == now and not allow_immediate_retry):
         raise ValueError("retry_after must be later than now")
     if not isinstance(error_code, str) or re.fullmatch(
         r"[a-z0-9_-]{1,64}", error_code
@@ -3064,11 +3065,12 @@ def finish_multisource_claim(
             else:
                 diagnostic = failure_state(checkpoint.failure_diagnostic, reason=reason_code, now=now,
                     parser_version=parser_version, evidence=evidence)
-                if equibase_reason:
+                secondary = (checkpoint.failure_diagnostic or {}).get("equibase", {})
+                if equibase_reason and (is_fault(equibase_reason) or not secondary.get("fault")):
                     secondary = failure_state(
-                        (checkpoint.failure_diagnostic or {}).get("equibase", {}),
-                        reason=equibase_reason, now=now, parser_version="equibase-standard-pdf", evidence={},
-                    )
+                        secondary, reason=equibase_reason, now=now,
+                        parser_version="equibase-standard-pdf", evidence={})
+                if secondary:
                     diagnostic["equibase"] = secondary
                     diagnostic["needs_attention"] |= secondary["needs_attention"]
                 checkpoint.failure_diagnostic = diagnostic

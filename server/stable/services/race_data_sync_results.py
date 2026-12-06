@@ -664,6 +664,23 @@ def apply_data_sync_result_observation(
         }
         if terminal_phase and not terminal_marker:
             return DataSyncResultApplyDecision("rejected", "terminal_marker_missing")
+        # 已发布 Equibase 的同场主源补全仍遵守已有冠军用时和参赛身份。
+        current_revision = control.current_result_revision
+        prior = current_revision.primary_observation if current_revision else None
+        if (prior and us_source(source) and prior.source_identity_id == source.pk
+                and prior.field_provenance.get("result_source") == "equibase" and not provenance.get("result_source")
+                and not (observation.result_phase == "corrected" and provenance.get("correction_marker"))):
+            from .us_flat_results import horse_key
+            old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
+            new_time = (provenance.get("us_race_metadata") or {}).get("winning_time")
+            if old_time and new_time and old_time != new_time:
+                return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+            previous_names = {(r["external_runner_id"], r["number"]): r["horse_name"]
+                              for r in prior.normalized_payload["participants"]}
+            for row in rows:
+                name = previous_names.get((row["external_runner_id"], row["number"]))
+                if name and horse_key(name) == horse_key(row["horse_name"]):
+                    row["horse_name"] = name
         roster_mapping = None
         participants_by_external_id: dict[
             str, models.RaceEventParticipant | None

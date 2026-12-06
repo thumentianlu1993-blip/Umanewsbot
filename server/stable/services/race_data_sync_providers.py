@@ -557,7 +557,8 @@ def _get_or_fetch_shared_snapshot(
                 if isinstance(exc, _ProviderSyncError)
                 else "snapshot_fetch_failed"
             ),
-            retry_after=reservation_retry_at or failed_at + timedelta(minutes=5),
+            retry_after=max(reservation_retry_at, failed_at) if reservation_retry_at else failed_at + timedelta(minutes=5),
+            allow_immediate_retry=bool(reservation_retry_at and reservation_retry_at <= failed_at),
             now=failed_at,
         )
         if isinstance(exc, _ProviderSyncError):

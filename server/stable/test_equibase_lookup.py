@@ -202,12 +202,19 @@ class EquibaseParallelLookupTests(TransactionTestCase):
 
 
 class ChartParsingTests(TestCase):
+    def test_verified_title_alias_is_symmetric(self):
+        from stable.services.equibase_chart import title_key
+        self.assertEqual(title_key("KEE", "VISITLEX ELKHORN S."), title_key("KEE", "Elkhorn Stakes"))
+        self.assertNotEqual(title_key("PIM", "Miss Preakness Stakes"), title_key("PIM", "Preakness S."))
+
     def test_wrapped_scratch_section_includes_all_horses(self):
         from stable.services.equibase_chart import _scratched_horses
 
         section = ("Scratched Horse(s): Example Bay (Trainer), Silent Tactic (Veterinarian),\n"
                    "The Puma (Trainer)\nTotal WPS Pool: $1,000\nPgm Horse Win Place")
         self.assertEqual(_scratched_horses(section), ["Example Bay", "Silent Tactic", "The Puma"])
+        with self.assertRaisesRegex(ValueError, "scratch_entry_incomplete"):
+            _scratched_horses("Scratched Horse(s): Example Bay (Trainer), Silent Tactic\nTotal WPS Pool: $100")
 
     def test_official_identity_and_roster_required(self):
         from pathlib import Path
@@ -322,6 +329,10 @@ class ChartTransportTests(TestCase):
                     fetch(b, 9, at_29)
             self.assertEqual(RaceDataTransportCapacityLedger.objects.get().request_count, 1)
             at_30 = NOW + timedelta(minutes=30)
+            # 判断时还差一微秒，记录租约失败时已到截止点，可在该时刻重新领取。
+            with patch.object(eq, "database_now", return_value=at_30 - timedelta(microseconds=1)), patch("django.utils.timezone.now", return_value=at_30):
+                with self.assertRaisesRegex(ValueError, "equibase_cooldown"):
+                    fetch(b, 9, at_30)
             with patch.object(eq, "database_now",return_value=at_30), patch("django.utils.timezone.now",return_value=at_30):
                 with self.assertRaisesRegex(ValueError, "equibase_not_pdf"):
                     fetch(b, 9, at_30)

@@ -22,6 +22,13 @@ def compact(value):
     return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
+def title_key(track, value):
+    value = re.split(r"\s+presented by\s+", value, flags=re.I)[0]
+    value = re.sub(r"\s+(?:Stakes|S\.?)\s*(?:\(G[123]\))?$", "", value, flags=re.I)
+    normalized = " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+    return TITLE_ALIASES.get((track, normalized), normalized)
+
+
 def _rows(page):
     lines = page.extract_text_lines(x_tolerance=0.5)
     (header,) = [
@@ -83,11 +90,15 @@ def _rows(page):
 
 def _scratched_horses(text):
     scratch = re.search(r"^Scratched Horse\(s\):[ \t]*(.*?)(?=^Total WPS Pool:|^Pgm Horse |^Wager Type |\Z)", text, re.M | re.S)
-    return (
-        [re.sub(r"\s*\([^()]+\)\s*$", "", s).strip() for s in " ".join(scratch[1].split()).split(",")]
-        if scratch
-        else []
-    )
+    if not scratch:
+        return []
+    names = []
+    for entry in " ".join(scratch[1].split()).split(","):
+        match = re.fullmatch(r"(.+?)\s+\([^()]+\)", entry.strip())
+        if not match:
+            raise ValueError("equibase_scratch_entry_incomplete")
+        names.append(match[1])
+    return names
 
 
 def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
@@ -116,16 +127,7 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
                 raise ValueError("equibase_chart_identity")
             title = re.search(r"^STAKES (.+?)(?: Grade | - |$)", text, re.M)
 
-            def title_key(value):
-                value = re.split(r"\s+presented by\s+", value, flags=re.I)[0]
-                value = re.sub(r"\s+(?:Stakes|S\.?)\s*(?:\(G[123]\))?$", "", value, flags=re.I)
-                return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
-
-            if (
-                not title
-                or not title_key(race_name)
-                or TITLE_ALIASES.get((track, title_key(title[1])), title_key(title[1])) != title_key(race_name)
-            ):
+            if not title or not title_key(track, race_name) or title_key(track, title[1]) != title_key(track, race_name):
                 raise ValueError("equibase_chart_title")
             if re.search(
                 r"\b(?:disqualified|disqualification|placed (?:first|second|third)|corrected chart|revised chart)\b",

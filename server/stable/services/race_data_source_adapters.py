@@ -604,7 +604,7 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
             if not (equibase_claim and kind == "result" and missing):
                 raise
             try:
-                value = fallback_observation(event, route, source, now, equibase_claim)
+                value = fallback_observation(event, route, source, equibase_claim, getattr(exc, "us_catalogue_target", None))
             except ValueError as fallback_error:
                 # 等待备用来源的冷却期间，主来源继续使用原有轮询周期。
                 exc.equibase_reason = safe_code(str(fallback_error))
@@ -1028,6 +1028,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             provenance['us_race_metadata'] = value['us_race_metadata']
             if value.get('result_source') == 'equibase':
                 provenance['result_source'] = 'equibase'
+                provenance['source_url'] = value['acquisition_url']
         if route.provider=='the_racing_api' and route.region=='united_kingdom' and value.get('uk_race_metadata'):
             provenance['uk_race_metadata']=value['uk_race_metadata']
         if archive_receipt is not None:
@@ -1060,7 +1061,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 payload['france_basic_sha256'] = basic_sha(france_basic)
             recorded = record_race_result_observation(
                 source_identity_id=binding.source_identity_id,
-                observed_at=now,
+                observed_at=aware(value["fetched_at"]) if value.get("result_source") == "equibase" else now,
                 source_updated_at=None,
                 parser_version=route.parser_version,
                 raw_sha256=value["raw_sha256"],

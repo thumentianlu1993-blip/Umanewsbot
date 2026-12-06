@@ -65,7 +65,7 @@ class USWorkflowTests(TestCase):
         self.assertEqual(value["result_phase"], "official")
         self.assertFalse(models.OperationLog.objects.filter(action_type="equibase_chart_lookup").exists())
 
-    def _chart_claim(self, *, winner="Example Bay", count="2", revoked=False, archive_hours=None):
+    def _chart_claim(self, *, winner="Example Bay", count="2", revoked=False, archive_hours=None, stale_catalogue=False):
         self.enterContext(override_settings(RACE_DATA_SYNC_US_EQUIBASE_RESULTS_ENABLED=True))
         from copy import deepcopy
         from unittest.mock import MagicMock
@@ -85,8 +85,10 @@ class USWorkflowTests(TestCase):
         self.docs[annual_url] = page.encode()
         bound, = [t for t in parse_toba_calendar(self.docs[annual_url], url=annual_url)['items']
                   if t['candidate_key'] == self.target['toba']['candidate_key']]
+        if stale_catalogue:
+            bound = {**bound, 'winner': '', 'field_size_raw': ''}
         self.event.source_refs = {'us_target_v1': bound, 'us_race_metadata': {
-            'external_race_id': self.value['external_race_id'], 'local_date': str(self.event.local_date),
+            'external_race_id': self.value['external_race_id'],
             'going': 'firm', 'field_sources': {'going': {'url': annual_url, 'sha256': bound['raw_sha256']}}}}
         self.event.save(update_fields=['source_refs'])
         for number, name in [('1','Example Grey'),('2','Example Bay'),('3','Example Chestnut')]:
@@ -119,9 +121,16 @@ class USWorkflowTests(TestCase):
         day_url = SL_INDEX + str(self.event.local_date)
         self.docs[day_url] = self.docs[day_url].replace(b'WEIGHEDIN', b'SCHEDULED')
         def primary(url, **kwargs):
-            if revoked:
+            if revoked is True:
                 models.RaceEventLiveTracking.objects.filter(event=self.event).update(active_attempt_token='')
             return self.fetch(url, **kwargs)
+        if revoked == 'before_send':
+            from stable.services.equibase_lookup import reserve_chart
+            def revoke_after_reservation(*args, **kwargs):
+                decision = reserve_chart(*args, **kwargs)
+                models.RaceEventLiveTracking.objects.filter(event=self.event).update(active_attempt_token='')
+                return decision
+            self.enterContext(patch('stable.services.equibase_lookup.reserve_chart', side_effect=revoke_after_reservation))
         with patch('stable.services.race_data_source_adapters.load_multisource_policy',return_value=policy), patch(
                 'stable.services.race_data_source_adapters.fetch_source_page', new=primary), patch(
                 'stable.services.equibase_lookup.database_now',return_value=NOW), patch(
@@ -138,6 +147,8 @@ class USWorkflowTests(TestCase):
         request.assert_not_called()
         obs = models.RaceResultObservation.objects.get(field_provenance__result_source='equibase')
         receipt = self.event.source_refs['official_result_chart']
+        self.assertEqual(obs.observed_at.isoformat(), receipt['fetched_at'])
+        self.assertEqual(obs.field_provenance['source_url'], receipt['url'])
         evidence = obs.field_provenance['us_race_metadata']['field_sources']['winning_time']
         self.assertEqual((evidence['url'], evidence['fetched_at']), (receipt['url'], receipt['fetched_at']))
 
@@ -159,13 +170,30 @@ class USWorkflowTests(TestCase):
         self.assertFalse(self.event.results.exists())
         self.assertIsNone(chart_target(self.event, NOW + timedelta(minutes=1), self.value['external_race_id']))
 
+    def test_rejected_official_observation_leaves_fallback_eligible(self):
+        from stable.services.equibase_lookup import chart_target
+        self.event.race_datetime = datetime(2026, 11, 7, 20, tzinfo=timezone.utc)
+        self.event.save(update_fields=['race_datetime'])
+        for index, row in enumerate(self.value['roster']):
+            self.event.runners.create(horse_number=row['number'], horse_name='Other Horse' if index == 0 else row['horse_name'])
+        attach_multisource_observation(self.value, policy=self.policy, now=NOW)
+        claim, = claim_multisource_events(event_ids=[self.event.pk], now=NOW)
+        result = run_multisource_claim(claim=claim, now=NOW, fetcher=self.fetch)
+        self.assertEqual(result['reason'], 'result_roster_incomplete')
+        self.assertTrue(models.RaceResultObservation.objects.filter(result_phase='official').exists())
+        self.assertEqual(chart_target(self.event, NOW, self.value['external_race_id']), ('CD', 8))
+
     def test_changed_claim_never_reserves_or_downloads_chart(self):
         _, request, _, _ = self._chart_claim(revoked=True)
         request.assert_not_called()
         self.assertFalse(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').exists())
 
+    def test_revocation_after_reservation_stops_outbound_get(self):
+        _, request, _, _ = self._chart_claim(revoked='before_send')
+        request.assert_not_called()
+
     def test_conflicting_catalogue_winner_keeps_primary_retry_and_secondary_diagnostic(self):
-        result, request, _, _ = self._chart_claim(winner="Another Horse")
+        result, request, _, _ = self._chart_claim(winner="Another Horse", stale_catalogue=True)
         self.assertFalse(result['processed'])
         self.assertEqual(result['reason'], 'not_published')
         request.assert_called_once()
@@ -199,7 +227,7 @@ class USWorkflowTests(TestCase):
         self.assertIn('going', self.event.source_refs['us_race_metadata']['field_sources'])
         self.assertEqual(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').count(),1)
 
-    def test_primary_enriches_same_equibase_placings_without_a_correction_marker(self):
+    def _late_primary(self, *, winning_time):
         from copy import deepcopy
         from datetime import timedelta
         result, _, _, policy = self._chart_claim()
@@ -207,6 +235,8 @@ class USWorkflowTests(TestCase):
         original = models.RaceResultObservation.objects.get(field_provenance__result_source='equibase')
         value = deepcopy(self.value)
         value['roster'] = deepcopy(original.normalized_payload['participants'])
+        value['us_race_metadata']['winning_time'] = winning_time
+        value['roster'][0]['horse_name'] += ' (IRE)'
         for row in value['roster']:
             if row['reported_finish_position']:
                 row.update(barrier=row['number'], jockey_name='Verified Rider', carried_weight='122')
@@ -217,6 +247,18 @@ class USWorkflowTests(TestCase):
                 'stable.services.us_race_source.fetch_us_observation', return_value=value):
             claim, = claim_multisource_events(event_ids=[self.event.pk], now=later, historical=True)
             applied = run_multisource_claim(claim=claim, now=later, fetcher=self.fetch)
+        return applied, original
+
+    def test_late_primary_cannot_change_winning_time_while_filling_empty_fields(self):
+        applied, original = self._late_primary(winning_time='1:47.20')
+        self.assertFalse(applied['processed'])
+        self.assertEqual(applied['reason'], 'us_winning_time_conflict')
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs['us_race_metadata']['winning_time'], '1:40.20')
+        self.assertEqual(self.event.projection_control.current_result_revision.primary_observation_id, original.pk)
+
+    def test_primary_enriches_same_equibase_placings_without_a_correction_marker(self):
+        applied, original = self._late_primary(winning_time='1:40.20')
         self.assertTrue(applied['processed'], applied)
         revision = self.event.projection_control.current_result_revision
         self.assertNotEqual(revision.primary_observation_id, original.pk)

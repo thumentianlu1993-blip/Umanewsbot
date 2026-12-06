@@ -595,7 +595,7 @@ def _reserve_pre_race_request(host):
     raise JraFetchError('jra_host_' + reservation.reason, reservation.next_allowed_at)
 
 
-def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binary=False, reserve_request=None, pdf_only=False):
+def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binary=False, reserve_request=None, pdf_only=False, before_send=None):
     """Bounded official HTTP, shared snapshot lease and existing host budget."""
     import requests
     import time as clock
@@ -659,6 +659,8 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
                     raise JraFetchError('jra_pre_race_disabled')
                 success = True
                 return payload, document_budget, 1
+            if before_send:
+                before_send()
             with requests.get(url, timeout=(5, 15), allow_redirects=False, stream=True) as response:
                 if response.status_code != 200:
                     value = response.headers.get('Retry-After', '')
