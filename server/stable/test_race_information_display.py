@@ -343,7 +343,7 @@ class EditionDisplayFormatTests(SimpleTestCase):
                  source_refs={'source_kind': 'toba_american_graded_stakes_2026',
                               'primary': 'https://toba.org/graded-stakes/2026-races/',
                               'age': '3U', 'sex': 'f', 'division': '3UP F/M R T M'})
-        self.assertEqual(event_fields(e)['eligibility'].text, '3岁及以上 · 仅限雌马')
+        self.assertEqual(event_fields(e)['eligibility'].state, 'unknown')
         for override in ({'eligibility_text': e['eligibility_text']+' extra'}, {'year': 2025},
                          {'source_refs': {**e['source_refs'], 'sex': ''}},
                          {'source_refs': {**e['source_refs'], 'primary': ''}}):
@@ -403,3 +403,23 @@ class EditionDisplayFormatTests(SimpleTestCase):
                 d = normalize_event_distance(RaceEvent(country_region=region,distance_text=raw))
                 self.assertIsNone(d.meters)
                 self.assertEqual(d.reason.reason_code, reason)
+
+
+class EditionFactTests(SimpleTestCase):
+    def test_edition_proof_matches_local_date_slug_and_stored_value(self):
+        from stable.services.race_information_display import event_fields
+        proof = dict(slug='tokyo-1', date='2026-01-05', value='flat',
+                     source='https://www.jra.go.jp/datafile/seiseki/replay/2026/001.html', sha256='a' * 64)
+        event = dict(country_region='japan', slug='tokyo-1', local_date='2026-01-05',
+                     normalized_race_type='flat', source_refs={'edition_fields_v1': {'normalized_race_type': proof}})
+        self.assertEqual(event_fields(event)['race_type'].text, '平地')
+        for override in ({'local_date': '2025-01-05'}, {'slug': 'other'}, {'normalized_race_type': 'jumps'}):
+            self.assertNotEqual(event_fields({**event, **override})['race_type'].text, '平地')
+
+    def test_japan_colts_and_fillies_and_us_sealed_track(self):
+        from stable.services.race_information_display import event_fields
+        self.assertEqual(event_fields(dict(country_region='japan', eligibility_text='3歳牡・牝'))['eligibility'].text,
+                         '3岁 · 仅限雄马和雌马（不含阉马）')
+        event = dict(country_region='united_states', source_refs={'us_race_metadata':
+                     {'going': 'sloppy', 'going_raw': 'Sloppy (Sealed)'}})
+        self.assertEqual(event_fields(event)['going'].text, '湿泥地（sloppy (sealed)）')

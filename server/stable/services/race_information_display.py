@@ -277,25 +277,26 @@ class PublicGradeCode(Func):
 def filter_public_grade(queryset, codes):
     return queryset.alias(credible_public_grade=PublicGradeCode()).filter(credible_public_grade__in=codes)
 
+def _edition_proof(obj, field):
+    refs = value(obj, 'source_refs', {}) or {}
+    evidence = refs.get('edition_fields_v1') if isinstance(refs, dict) else None
+    proof = evidence.get(field) if isinstance(evidence, dict) else None
+    if not isinstance(proof, dict) or not proof.get('value'):
+        return {}
+    if (proof.get('value') != value(obj, field) or proof.get('slug') != value(obj, 'slug')
+            or proof.get('date') != str(value(obj, 'local_date'))
+            or not re.fullmatch(r'[0-9a-f]{64}', str(proof.get('sha256', '')))):
+        return {}
+    return proof
+
+
 def event_eligibility_field(obj):
     raw = value(obj, 'eligibility_text')
-    refs = value(obj, 'source_refs', {})
-    if (value(obj, 'country_region') == 'united_states' and value(obj, 'year') == 2026
-            and isinstance(refs, dict) and refs.get('source_kind') == 'toba_american_graded_stakes_2026'
-            and refs.get('primary') == 'https://toba.org/graded-stakes/2026-races/'):
-        # TOBA 单列年龄和性别。Division 另含跑道及途程分组，不能拼进资格翻译。
-        age, sex, division = (refs.get(k) for k in ('age', 'sex', 'division'))
-        if age in ('2', '3', '3U') and sex in ('', 'f') and isinstance(division, str):
-            prefix = {'2': '2YO', '3': '3YO', '3U': '3UP'}[age]
-            if sex == 'f':
-                prefix += ' F/M' if age == '3U' else ' F'
-            if (raw == ' '.join(filter(None, (age, sex, division)))
-                    and re.fullmatch(re.escape(prefix) + r' (?:[DT]|(?:T )?SPR|R [DT](?: [LM])?)', division)):
-                parsed = parse_display_eligibility(age[0] + 'yo' + ('+' if age == '3U' else '')
-                                                   + (' fillies and mares' if sex else ''))
-                return display_field(raw, parsed.text, min_age=parsed.min_age, max_age=parsed.max_age,
-                                     age_open_ended=parsed.age_open_ended, context={'source': refs['primary'],
-                                     'age': age, 'sex': sex, 'division': division})
+    if value(obj, 'country_region') == 'japan':
+        match = re.fullmatch(r'(\d{1,2})歳(?:牡・牝|牡馬・牝馬)', str(raw or '').strip())
+        if match and 1 <= int(match[1]) <= 30:
+            age = int(match[1])
+            return display_field(raw, f'{age}岁 · 仅限雄马和雌马（不含阉马）', min_age=age, max_age=age)
     return parse_display_eligibility(raw)
 
 
@@ -305,7 +306,8 @@ def event_fields(obj):
     grade_raw = value(obj, 'grade_text')
     surface_raw = value(obj, 'surface')
     race_type = value(obj, 'race_type_text')
-    if not race_type and value(obj, 'country_region') in {'france', 'united_states', 'united_kingdom'}:
+    if not race_type and (value(obj, 'country_region') in {'france', 'united_states', 'united_kingdom'}
+                          or _edition_proof(obj, 'normalized_race_type')):
         race_type = value(obj, 'normalized_race_type')
     if race_type in ('', None, 'unknown') and surface_raw == 'jumps':
         race_type = 'jumps'
@@ -336,6 +338,9 @@ def event_fields(obj):
     }
     from .france_basic_fields import display_fields
     fields = display_fields(obj, fields)
+    entry_proof = _edition_proof(obj, 'eligibility_text')
+    if entry_proof.get('original') and fields['eligibility'].state == 'normalized':
+        fields['entry_rules_original'] = display_field(entry_proof['original'], entry_proof['original'])
     refs = value(obj, 'source_refs', {}) or {}
     metadata = refs.get('us_race_metadata', {}) if isinstance(refs, dict) else {}
     fields['race_time'] = parse_display_time(metadata.get('winning_time', '') if value(obj,'country_region')=='united_states' else '')
@@ -349,7 +354,11 @@ def event_fields(obj):
         fields['fractional_times']=display_field('', ' / '.join(v.text for v in splits)) if splits and all(v.state=='normalized' for v in splits) else display_field('',state='missing')
         going=str(metadata.get('going','')).strip().lower()
         labels={'firm':'快地','good':'好地','soft':'软地','yielding':'软地','heavy':'大烂地','fast':'快地','sloppy':'湿泥地','muddy':'泥泞地'}
-        raw_going = str(metadata.get('going_raw') or going)
+        raw_going = str(metadata.get('going_raw') or going).strip().lower()
+        if not going and _edition_proof(obj, 'going_text'):
+            raw_going = str(value(obj, 'going_text')).strip().lower()
+            going = raw_going.removesuffix(' (sealed)')
+        labels['wet fast'] = '湿快地'
         if going:fields['going']=display_field(raw_going,labels[going]+'（'+raw_going+'）',state='normalized') if going in labels else display_field(raw_going,raw_going,state='preserved')
     if value(obj,'country_region')=='united_kingdom':
         uk=refs.get('uk_race_metadata',{})
