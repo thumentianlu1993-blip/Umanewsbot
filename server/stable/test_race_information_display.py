@@ -449,7 +449,10 @@ class EditionFactTests(SimpleTestCase):
                     course_layout_text='A', going_text='好地至快地')
         proof = dict(date=base['local_date'], slug=base['slug'], sha256='3' * 64,
                      source='https://racing.hkjc.com/en-us/local/information/archive/localresults?racedate=2026/09/06&racecourse=ST&RaceNo=3')
-        base['source_refs'] = {'edition_fields_v1': {key: dict(proof, value=base[key]) for key in ('going_text', 'course_layout_text')}}
+        base['source_refs'] = {'result_url': proof['source'].replace('/archive/', '/').replace('2026/09/06', '2026%2F09%2F06'), 'edition_fields_v1': {key: dict(proof, value=base[key]) for key in ('going_text', 'course_layout_text')}}
         self.assertEqual(event_fields(base)['layout'].text, 'A跑道')
         self.assertEqual(event_fields(base)['going'].text, '好地至快地')
         self.assertNotEqual(event_fields({**base, 'local_date':'2026-09-07'})['layout'].text, 'A跑道')
+        proof_field = base['source_refs']['edition_fields_v1']['course_layout_text']
+        proof_field['source'] = proof_field['source'].replace('RaceNo=3', 'RaceNo=4')
+        self.assertNotEqual(event_fields(base)['layout'].text, 'A跑道')

@@ -270,7 +270,7 @@ def display_fields(event, fields):
         if eligibility.get('eligibility_constraints', {}).get('horse_category') == 'AQPS':
             label += ' · AQPS（非纯血马）' if label else 'AQPS（非纯血马）'
         original = str(eligibility.get('value') or '')
-        if re.search(r"n['’]ayant pas gagné un Groupe I AQPS", ' '.join(re.split(r'\bPoids\b', original, maxsplit=1, flags=re.I)[0].split()), re.I):
+        if re.match(r"^Pour [^.?!;]*?n['’]ayant pas gagné un Groupe I AQPS\s*(?:[.!;]|$)", ' '.join(re.split(r'\bPoids\b', original, maxsplit=1, flags=re.I)[0].split()), re.I):
             label += ' · 未赢过AQPS一级赛'
         if label:
             fields['eligibility'] = display_field(eligibility['value'], label)
