@@ -96,7 +96,7 @@ def _result_facts(value):
 
 def _enriches_equibase_rows(previous, candidate):
     """仅允许同名单、同名次和状态下补充原先为空的公开字段。"""
-    from .us_flat_results import horse_key
+    from .us_flat_results import same_horse_name
 
     old = {r["number"]: r for r in previous}
     if len(old) != len(previous) or set(old) != {r["number"] for r in candidate} or len(old) != len(candidate):
@@ -104,9 +104,11 @@ def _enriches_equibase_rows(previous, candidate):
     added = False
     for row in candidate:
         before = old[row["number"]]
-        if (horse_key(row["horse_name"]) != horse_key(before["horse_name"])
-                or any(row[k] != before[k] for k in ("reported_finish_position", "status"))):
+        if (not same_horse_name(row["horse_name"], before["horse_name"])
+                or row["reported_finish_position"] != before["reported_finish_position"]
+                or row["status"] != before["status"] and (before["status"], row["status"]) != ("did_not_finish", "pulled_up")):
             return False
+        added |= row["status"] != before["status"]
         for field in ("finish_time", "margin", "barrier", "carried_weight", "jockey_name", "trainer_name"):
             if before[field] and row[field] != before[field]:
                 return False
@@ -291,12 +293,6 @@ def runner_slot_identity_matches(*, event, source, runner, external_runner_id, h
         return True
     if _identity_text(runner.horse_name) == _identity_text(horse_name):
         return True
-    if us_source(source) and external_runner_id == "number:" + str(runner.horse_number):
-        # 同号下只接受国别后缀的省略；两个明确而不同的国别仍是身份冲突。
-        suffix = r"\s+\((?:ire|gb|fr|chi|arg|aus|nz|can|usa|jpn|ger|brz|per|saf)\)$"
-        first, second = _identity_text(runner.horse_name), _identity_text(horse_name)
-        if re.sub(suffix, "", first) == second or first == re.sub(suffix, "", second):
-            return True
     crosswalk = source.identity_fields.get("reviewed_runner_crosswalk", {})
     return bool(
         isinstance(crosswalk, dict)
@@ -673,19 +669,34 @@ def apply_data_sync_result_observation(
         # 已发布 Equibase 的同场主源补全仍遵守已有冠军用时和参赛身份。
         current_revision = control.current_result_revision
         prior = current_revision.primary_observation if current_revision else None
-        if (prior and us_source(source) and prior.source_identity_id == source.pk
-                and prior.field_provenance.get("result_source") == "equibase" and not provenance.get("result_source")
-                and not (observation.result_phase == "corrected" and provenance.get("correction_marker"))):
-            from .us_flat_results import horse_key
-            old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
-            new_time = (provenance.get("us_race_metadata") or {}).get("winning_time")
-            if old_time and new_time and old_time != new_time:
-                return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+        from .us_basic_fields import winning_times_conflict
+        from .us_flat_results import same_horse_name
+        new_time = (provenance.get("us_race_metadata") or {}).get("winning_time")
+        previous_meta = (event.source_refs or {}).get("us_race_metadata") or {}
+        if (provenance.get("result_source") == "equibase" and previous_meta.get("external_race_id") == source.external_race_id
+                and winning_times_conflict(previous_meta.get("winning_time"), new_time)):
+            return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+        changed_winning_time = False
+        chart = None
+        if prior and us_source(source) and prior.source_identity_id == source.pk and not provenance.get("result_source"):
+            if prior.field_provenance.get("result_source") == "equibase":
+                chart = prior
+                old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
+                changed_winning_time = winning_times_conflict(old_time, new_time)
+                if changed_winning_time and not (observation.result_phase == "corrected" and provenance.get("correction_marker")):
+                    return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+            elif prior.raw_sha256 == observation.raw_sha256:
+                # 同一补全回执重放时仍使用这场已投影的成绩单核验名字。
+                revision = models.RaceEventRevision.objects.filter(event=event, kind="result",
+                    primary_observation__source_identity=source, primary_observation__field_provenance__result_source="equibase"
+                ).select_related("primary_observation").order_by("-revision_no").first()
+                chart = revision.primary_observation if revision else None
+        if chart:
             previous_names = {(r["external_runner_id"], r["number"]): r["horse_name"]
-                              for r in prior.normalized_payload["participants"]}
+                              for r in chart.normalized_payload["participants"]}
             for row in rows:
                 name = previous_names.get((row["external_runner_id"], row["number"]))
-                if name and horse_key(name) == horse_key(row["horse_name"]):
+                if name and same_horse_name(name, row["horse_name"]):
                     row["horse_name"] = name
         roster_mapping = None
         participants_by_external_id: dict[
@@ -958,7 +969,7 @@ def apply_data_sync_result_observation(
         if (
             current is not None
             and authorized_replacement
-            and not correction_apply_enabled and not (time_enrichment or primary_enrichment)
+            and not correction_apply_enabled and (changed_winning_time or not (time_enrichment or primary_enrichment))
             and arbitration.apply
         ):
             return DataSyncResultApplyDecision(
@@ -1043,6 +1054,11 @@ def apply_data_sync_result_observation(
                     ),
                     source.source_key: row["external_runner_id"],
                 }
+                enriched_fields = []
+                if (primary_enrichment and runner.pk and runner.source_refs.get("bootstrap_kind") == "result"
+                        and not manual_locks.get("runners")):
+                    from .us_public_fields import fill_result_runner_gaps
+                    enriched_fields = fill_result_runner_gaps(event, runner, row, source)
                 if uk_source(source) and runner.pk is None:
                     runner.odds_value = uk_odds(row['field_provenance'])
                     runner.source_refs.update(uk_refs(row['field_provenance']))
@@ -1093,7 +1109,7 @@ def apply_data_sync_result_observation(
                 if runner.pk is None:
                     runner.save()
                 else:
-                    runner.save(update_fields=("source_refs", "running_status", "updated_at"))
+                    runner.save(update_fields=("source_refs", "running_status", "updated_at", *enriched_fields))
         if promote_existing:
             assert existing is not None
             revision = existing

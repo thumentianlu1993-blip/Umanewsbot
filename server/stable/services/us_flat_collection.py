@@ -135,7 +135,9 @@ def chart_from_final_summary(target, raw):
             or type(race_id) is not int or race_id <= 0
             or (target.get('source_race_id') and str(number) != str(target['source_race_id']))):
         raise ValueError('us_sl_result_identity_mismatch')
-    if summary['race_stage'] != 'WEIGHEDIN' or summary.get('hidden') or parent.get('abandoned'):
+    if parent.get('abandoned'):
+        raise ValueError('us_meeting_abandoned')
+    if summary['race_stage'] != 'WEIGHEDIN' or summary.get('hidden'):
         raise ValueError('not_published')
     day = date.fromisoformat(target['local_date'])
     url = ('https://www1.drf.com/displayChart.do?filepath=/download/simulcastweekly/charts/'
@@ -222,9 +224,13 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                     errors.append(dict(candidate_key=row['candidate_key'], race_name=row['race_name'],
                         local_date=row['local_date'], reason='us_calendar_source_conflict'))
     if resolve_single_target:
-        conflict_rows = [row for conflict in catalogue_conflicts for row in conflict['evidence']]
+        conflict_rows = [row for conflict in catalogue_conflicts if conflict['reason'] == 'source_conflict' for row in conflict['evidence']]
         current_key = resolve_single_target(targets, conflict_rows)
         if current_key:
+            if target_keys and len(target_keys) == 1:
+                old_key = next(iter(target_keys))
+                if old_key in programme_sources and current_key != old_key:
+                    programme_sources = {**programme_sources, current_key: programme_sources[old_key]}
             target_keys = {current_key}
     if target_keys is not None:
         targets = [t for t in targets if t['candidate_key'] in target_keys]

@@ -599,7 +599,7 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
             from .race_collection_failures import category, safe_code
             missing = category(str(exc)) in {"not_published", "incomplete", "network", "access"} or str(exc) in {
                 "jra_http_404", "us_independent_runner_count_missing", "us_nsa_entries_missing",
-                "us_nsa_expected_result_missing",
+                "us_nsa_expected_result_missing", "us_result_path_unresolved",
             }
             if not (equibase_claim and kind == "result" and missing):
                 raise
@@ -1028,6 +1028,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             provenance['us_race_metadata'] = value['us_race_metadata']
             if value.get('result_source') == 'equibase':
                 provenance['result_source'] = 'equibase'
+                if value.get('roster_evidence'):
+                    provenance['roster_evidence'] = value['roster_evidence']
                 provenance['source_url'] = value['acquisition_url']
         if route.provider=='the_racing_api' and route.region=='united_kingdom' and value.get('uk_race_metadata'):
             provenance['uk_race_metadata']=value['uk_race_metadata']

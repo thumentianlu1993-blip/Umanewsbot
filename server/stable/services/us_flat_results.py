@@ -32,8 +32,18 @@ def key(value):
     return re.sub(r'[^a-z0-9]', '', unicodedata.normalize('NFKD', value).encode('ascii', 'ignore').decode().lower())
 
 
+_ORIGIN = r"IRE|GB|FR|CHI|ARG|AUS|NZ|CAN|USA|JPN|GER|BRZ|PER|SAF"
+_HORSE_ORIGIN = re.compile(rf"(?:\s*\(({_ORIGIN})\)|-({_ORIGIN}))$", re.I)
+
+
+def same_horse_name(first, second):
+    origins = (_HORSE_ORIGIN.search(n.strip()) for n in (first, second))
+    known = {next(group for group in m.groups() if group).upper() for m in origins if m}
+    return len(known) <= 1 and bool(horse_key(first)) and horse_key(first) == horse_key(second)
+
+
 def horse_key(value):
-    value = re.sub(r'(?:\s*\((?:IRE|GB|FR|CHI|ARG|AUS|NZ|CAN|USA|JPN|GER|BRZ|PER|SAF)\)|-(?:Ire|GB|Fr|Chi|Arg|Aus|NZ|Can|USA|Jpn|Ger|Brz|Per|SAf))$', '', value, flags=re.I)
+    value = _HORSE_ORIGIN.sub("", value.strip())
     value = key(value.lstrip('ëí'))
     return NAME_ALIASES.get(value, value)
 

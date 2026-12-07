@@ -259,6 +259,27 @@ class ChartParsingTests(TestCase):
         with self.assertRaisesRegex(ValueError, "not_pdf"):
             parse_pdf(b"<html>denied</html>", **args)
 
+    def test_missing_baseline_or_duplicate_horse_cannot_publish(self):
+        from pathlib import Path
+        from datetime import date
+        from stable.services.equibase_chart import parse_pdf
+
+        raw = (Path(__file__).parent / "fixtures/us_flat_results/equibase-synthetic.pdf").read_bytes()
+        raw = raw.replace(b"Scratched Horse", b"Unrelated Field")
+        args = dict(day=date(2026, 11, 7), track="CD", number=8, race_name="River City Stakes",
+                    card=[], starter_count=2)
+        for malformed in (raw.replace(b"406 679 Td (2)", b"406 679 Td ( )"),
+                          raw.replace(b"Example Grey", b"Example Bay ")):
+            with self.subTest(), self.assertRaises(ValueError):
+                parse_pdf(malformed, **args)
+
+    def test_conflicting_explicit_horse_origins(self):
+        from stable.services.us_flat_results import same_horse_name
+
+        self.assertTrue(same_horse_name("Example Bay (IRE)", "Example Bay"))
+        self.assertTrue(same_horse_name("Example Bay-Ire", "Example Bay (IRE)"))
+        self.assertFalse(same_horse_name("Example Bay (IRE)", "Example Bay (GB)"))
+
     def test_independent_starter_count_and_no_unbound_scratches(self):
         from pathlib import Path
         from datetime import date
