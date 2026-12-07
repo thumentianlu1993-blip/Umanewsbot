@@ -94,6 +94,26 @@ def _result_facts(value):
     return value
 
 
+def _enriches_equibase_rows(previous, candidate):
+    """仅允许同名单、同名次和状态下补充原先为空的公开字段。"""
+    from .us_flat_results import horse_key
+
+    old = {r["number"]: r for r in previous}
+    if len(old) != len(previous) or set(old) != {r["number"] for r in candidate} or len(old) != len(candidate):
+        return False
+    added = False
+    for row in candidate:
+        before = old[row["number"]]
+        if (horse_key(row["horse_name"]) != horse_key(before["horse_name"])
+                or any(row[k] != before[k] for k in ("reported_finish_position", "status"))):
+            return False
+        for field in ("finish_time", "margin", "barrier", "carried_weight", "jockey_name", "trainer_name"):
+            if before[field] and row[field] != before[field]:
+                return False
+            added |= bool(row[field] and not before[field])
+    return added
+
+
 def _only_missing_time_added(previous, candidate):
     old, new = _result_facts(previous), _result_facts(candidate)
     old_rows, new_rows = old.get("participants", []), new.get("participants", [])
@@ -271,6 +291,12 @@ def runner_slot_identity_matches(*, event, source, runner, external_runner_id, h
         return True
     if _identity_text(runner.horse_name) == _identity_text(horse_name):
         return True
+    if us_source(source) and external_runner_id == "number:" + str(runner.horse_number):
+        # 同号下只接受国别后缀的省略；两个明确而不同的国别仍是身份冲突。
+        suffix = r"\s+\((?:ire|gb|fr|chi|arg|aus|nz|can|usa|jpn|ger|brz|per|saf)\)$"
+        first, second = _identity_text(runner.horse_name), _identity_text(horse_name)
+        if re.sub(suffix, "", first) == second or first == re.sub(suffix, "", second):
+            return True
     crosswalk = source.identity_fields.get("reviewed_runner_crosswalk", {})
     return bool(
         isinstance(crosswalk, dict)
@@ -582,6 +608,11 @@ def apply_data_sync_result_observation(
         )
         if event is None or control is None:
             return DataSyncResultApplyDecision("rejected", "projection_subject_missing")
+        if provenance.get('result_source') == 'equibase' and (
+            event.status in {'cancelled', 'postponed'} or event.result_confirmed_at or event.results.exists()
+            or control.current_result_revision_id
+        ):
+            return DataSyncResultApplyDecision("rejected", "equibase_no_longer_due")
         if 'france_basic_sha256' in observation.normalized_payload or 'france_basic_v1' in provenance:
             from .france_basic_fields import validate_basic
             try:
@@ -639,6 +670,23 @@ def apply_data_sync_result_observation(
         }
         if terminal_phase and not terminal_marker:
             return DataSyncResultApplyDecision("rejected", "terminal_marker_missing")
+        # 已发布 Equibase 的同场主源补全仍遵守已有冠军用时和参赛身份。
+        current_revision = control.current_result_revision
+        prior = current_revision.primary_observation if current_revision else None
+        if (prior and us_source(source) and prior.source_identity_id == source.pk
+                and prior.field_provenance.get("result_source") == "equibase" and not provenance.get("result_source")
+                and not (observation.result_phase == "corrected" and provenance.get("correction_marker"))):
+            from .us_flat_results import horse_key
+            old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
+            new_time = (provenance.get("us_race_metadata") or {}).get("winning_time")
+            if old_time and new_time and old_time != new_time:
+                return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+            previous_names = {(r["external_runner_id"], r["number"]): r["horse_name"]
+                              for r in prior.normalized_payload["participants"]}
+            for row in rows:
+                name = previous_names.get((row["external_runner_id"], row["number"]))
+                if name and horse_key(name) == horse_key(row["horse_name"]):
+                    row["horse_name"] = name
         roster_mapping = None
         participants_by_external_id: dict[
             str, models.RaceEventParticipant | None
@@ -901,11 +949,16 @@ def apply_data_sync_result_observation(
             and current_observation.source_identity_id == source.pk
             and _only_missing_time_added(current_observation.normalized_payload,
                                          observation.normalized_payload))
-        authorized_replacement = correction_marked or priority_replacement or time_enrichment
+        primary_enrichment = bool(is_multisource and current_observation and us_source(source)
+            and current_observation.source_identity_id == source.pk
+            and current_observation.field_provenance.get("result_source") == "equibase"
+            and provenance.get("result_source") != "equibase" and terminal_phase
+            and _enriches_equibase_rows(_normalize_result_rows(current_observation.normalized_payload), rows))
+        authorized_replacement = correction_marked or priority_replacement or time_enrichment or primary_enrichment
         if (
             current is not None
             and authorized_replacement
-            and not correction_apply_enabled and not time_enrichment
+            and not correction_apply_enabled and not (time_enrichment or primary_enrichment)
             and arbitration.apply
         ):
             return DataSyncResultApplyDecision(
