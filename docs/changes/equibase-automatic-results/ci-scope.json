@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "base_sha": "791e4878add87a964ad2eaec8dc12e626b92253c",
+  "reason": "变更限于已登记美国赛后任务的单场备用来源、专用冷却、后台入口撤除和缺口写入保护。覆盖美国来源、赛前传输、共享快照、赛果 writer 与公共核心；常规多源和赛前接口保留默认行为。",
+  "domains": [
+    "us_source_collection",
+    "race_results",
+    "module:stable.test_race_data_sync_providers",
+    "module:stable.test_race_pre_race",
+    "module:stable.test_race_collection_failures",
+    "race_priority_lifecycle"
+  ],
+  "changes": [
+    {
+      "path": "docs/changes/equibase-automatic-results/design.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "4325c0439aa0e56fe54b5dca013e9d5dd81baa7ce7749051eeeffb39ae378ce0",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/changes/equibase-automatic-results/rollout.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "6452bbaf45909896e03a3d5cfa5673506e28523c012f917b42035fc92db5e594",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/changes/equibase-automatic-results/spec.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "4cb8858032e864ac7bc6e5dde6ecbd84fb15bb33d3cabe7244a6a316c5464860",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/changes/equibase-automatic-results/tasks.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "09082ead82270716507b0c1bea02be7420c02203aeaf7b8b45ce406e12501fed",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/changes/equibase-automatic-results/test_cases.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "549bf542e1d601d24292884d0011b04d45b70c69b2ad57b99579e9a35d6c0c08",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/current_state.md",
+      "status": "modified",
+      "before_hash": "e61bea789e8cc979719ba4df91a5f1ef180043ca057c7d69e9d68a5d5a917c38",
+      "after_hash": "35100a1da5aa4ac393a7b01f7f47f070d85f40154eead11f7b6775286323cc26",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/decisions.md",
+      "status": "modified",
+      "before_hash": "24354d15bcf603449a0505ac63d5de54f5d09d75198ba1519109a779c3c06235",
+      "after_hash": "01773393475e2b7b80c99b051837b52598c07e1729f3cc047e9c9a53399d4cfb",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "docs/race_calendar_source_registry.md",
+      "status": "modified",
+      "before_hash": "5f336a17d34197ce1c2afaf6a32ed93b0257cd8897c6603e56d7861497b58f89",
+      "after_hash": "fcb7ca3bbc26b644a955460be23c009c40b1216d4fd9bfbdd04a12124a303f4c",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/app/settings.py",
+      "status": "modified",
+      "before_hash": "92aa95c1c07f3c2a91bf012a70a5c9629b947d704fe40faba3ec831475d6f8d9",
+      "after_hash": "505fd1d82a6d5a9954cfa707b976c535c80a0badcc2f2b44b2f177ea8d737bab",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/admin.py",
+      "status": "modified",
+      "before_hash": "72071fa503da520e557f945f36d3d8f8d7c827fd432d25ad6c82d3d1c56f4d77",
+      "after_hash": "ab93f13005b74e2c408e16695697f02ca59c10a0c99e851bfce916ae14f4c7e0",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/admin_equibase.py",
+      "status": "deleted",
+      "before_hash": "9f590a4dff865489e816a8815a1bf76269fc96b2835b00074dc694348fbe65ce",
+      "after_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "before_mode": "100644",
+      "after_mode": null
+    },
+    {
+      "path": "server/stable/fixtures/us_flat_results/equibase-synthetic.pdf",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "d59e4a84effd6dd8e7d58c8d076a5350e923ccd0c14e4a600e4f2df32758c7d0",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/equibase_chart.py",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "438aed1054fe389b6463c41f27ef9513a62c7541b4ed4d6e5f2095c55ec7937d",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/equibase_lookup.py",
+      "status": "modified",
+      "before_hash": "52d5d194cae4c3e311537de1d0f1f01b6d8ddc82a7b7ce62c7a038383027c3c2",
+      "after_hash": "89e940a8871ad62e681bb740d34392ea6fc95beaa1c25356dd854b631bda6110",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_collection_failures.py",
+      "status": "modified",
+      "before_hash": "33078d33ecbc8fcb032aa94dec9d3da7b63f8cd278161f47fa6007e6a19a78c6",
+      "after_hash": "b13b432f36a53f2be055695d98fde3132e8a9ac30e09a4f4c913e643f76d25c9",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_source_adapters.py",
+      "status": "modified",
+      "before_hash": "5b2fb6ad46e675f5527373b362c37d8e7007de84f763d970c42c6c27aa3b820c",
+      "after_hash": "cd208785d06241f8a7063461453075e6fbd4e1ed652cba390dd3bc2c0511dff9",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_control.py",
+      "status": "modified",
+      "before_hash": "6229869e383dc9ff8d703e83fad586be849ee085c6bafbd873e36fe8aa649bb2",
+      "after_hash": "98b8d5b17910e5b3711a9096f11caf5d71f43c19167d2934a7d0562f6b388e9d",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_providers.py",
+      "status": "modified",
+      "before_hash": "46378818d763d0691bb7d4331c68c18e82b02e2bd6c5d392d9ea7a3dc15b819c",
+      "after_hash": "917f422692a52cb96955f00cf75fa0c713671817bf71c08346c15e8dfb92de53",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_results.py",
+      "status": "modified",
+      "before_hash": "2d03977622168062a2cdd64b58f9a6d6dd4840ccb514b01195b2acbf6b9a0bf3",
+      "after_hash": "af2fdf7f6a0b3512f5d5fb40708ae28b45e86eacbbabcf0add6159a9c4302c56",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_pre_race.py",
+      "status": "modified",
+      "before_hash": "8931c0a77737ea13d0e87a44204fd8f675aefedf1d7b53026e659a8b68b7447e",
+      "after_hash": "20ff893c26be1a0ee949be3b2ebd30076d3d2b186680e2e7edc445af1151f0e6",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/us_basic_fields.py",
+      "status": "modified",
+      "before_hash": "a2ddbca447b38cf30b47759c851140bce43c5170b2fb4b1f0790b359c8cf7882",
+      "after_hash": "8ac76e993651651086341706898d1d27434a389bbc2aee95a05700ef7abd4a0d",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/us_flat_collection.py",
+      "status": "modified",
+      "before_hash": "3b68a9c446a315cb89805a3b17089d9339331edfd1538df9beb7bdd0eded825d",
+      "after_hash": "f874d9eaf15ddc388b4043167c37f21de42fb8c6235ff32dc36083d9fc527225",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/us_race_source.py",
+      "status": "modified",
+      "before_hash": "279d5d7f7985dad4bbdd1cfb8871ce2b6f6ae67e4e4fa4d3422634dc994ff64c",
+      "after_hash": "acbbcac18449f8b04dcd47cdf35917f1cb21540dc667deed14ddf4932ba8b192",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/templates/admin/stable/equibase_lookup.html",
+      "status": "deleted",
+      "before_hash": "25cf2ce63888ed9f22da05711be9a5ac19580c0e281e7568979afa3795918d01",
+      "after_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "before_mode": "100644",
+      "after_mode": null
+    },
+    {
+      "path": "server/stable/test_equibase_lookup.py",
+      "status": "modified",
+      "before_hash": "85398328b6a4aef8d40f7561ea29b0eb85cd72c42f9bc30d24cadc9c301d0d38",
+      "after_hash": "387dca33d0564a9d6945e0c6993d92dc2266ed56672570627a3564701295f05b",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/test_us_workflow.py",
+      "status": "modified",
+      "before_hash": "fd1445853b1e9f7b6dc17fe1065ba4a6f895c92cedccb24fd4dcf15f5b24de0f",
+      "after_hash": "84f13ca0b9138d7bed401b84fab82aefcf410fa19eec6f4fedc7cc11d89d9ea8",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "tools/test_impact/rules.json",
+      "status": "modified",
+      "before_hash": "3fac0b38d841575ac09dfb582045a0846aec9b2096796c277eb4c0d2de718baa",
+      "after_hash": "13bbc0ecd2e8b61322ae4daf473d0de485fd98033cf710f8c7b768dcddeacb0e",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    }
+  ]
+}

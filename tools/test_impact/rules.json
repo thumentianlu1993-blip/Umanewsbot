@@ -1989,6 +1989,12 @@
       "module:stable.test_historical_race_detail_direct_urls",
       "module:stable.test_historical_race_detail_distance_metadata",
       "module:stable.test_historical_race_detail_runner_v2_package_identity"
+    ],
+    "server/stable/services/equibase_chart.py": [
+      "us_source_collection"
+    ],
+    "docs/changes/equibase-automatic-results/ci-scope.json": [
+      "us_source_collection"
     ]
   },
   "symbols": {
@@ -2246,6 +2252,7 @@
     "docs/changes/race-monitor-gaps-20261122/remaining-ci-scope.json",
     "docs/changes/hkjc-blank-withdrawal-20261122/ci-scope.json",
     "docs/changes/race-collection-failures-20261123/ci-scope.json",
-    "docs/changes/us-race-automation/ci-scope-equibase-339.json"
+    "docs/changes/us-race-automation/ci-scope-equibase-339.json",
+    "docs/changes/equibase-automatic-results/ci-scope.json"
   ]
 }

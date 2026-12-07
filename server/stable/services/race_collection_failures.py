@@ -32,7 +32,7 @@ def category(reason):
         return 'not_published'
     if reason in {'result_incomplete', 'roster_incomplete', 'partial_result', 'jra_result_incomplete', 'reference_result_incomplete', 'hkjc_nomination_roster_incomplete', 'jra_registration_roster_incomplete', 'uk_roster_incomplete', 'us_result_incomplete'}:
         return 'incomplete'
-    if reason in {'snapshot_lease_busy', 'snapshot_lease_rejected', 'lease_active', 'lease_stale',
+    if reason in {'equibase_cooldown', 'equibase_no_longer_due', 'equibase_claim_changed', 'snapshot_lease_busy', 'snapshot_lease_rejected', 'lease_active', 'lease_stale',
                   'jra_host_rate_limited', 'rate_limited', 'host_rate_limited',
                   'artifact_daily_requests_exceeded', 'artifact_daily_bytes_exceeded',
                   'transport_capacity_exceeded', 'budget_deferred', 'host_reservation_rate_limited', 'host_reservation_circuit_open', 'jra_host_circuit_open', 'manual_or_owner_lock', 'handed_off', 'older_source', 'older_or_incomplete_source', 'pre_race_write_guard_stale', 'formal_claim_active', 'coverage_unverified'}:

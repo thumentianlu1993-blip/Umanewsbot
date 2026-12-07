@@ -416,6 +416,7 @@ def _get_or_fetch_shared_snapshot(
     sleeper: Callable[[float], Any],
     fetcher: Callable[[], tuple[dict[str, Any], int, int]],
     waiter_max_polls: int = _SNAPSHOT_WAITER_MAX_POLLS,
+    reserve_on_miss: Callable[[], None] | None = None,
 ) -> tuple[dict[str, Any], str]:
     cache_key = build_snapshot_cache_key(
         provider=provider,
@@ -484,16 +485,26 @@ def _get_or_fetch_shared_snapshot(
         if isinstance(lease_state, dict)
         else ""
     )
+    reservation_retry_at = None
     try:
-        capacity = reserve_race_data_transport_capacity(
-            provider=provider,
-            region_code=region,
-            now=decision_now,
-            proposed_requests=proposed_requests,
-            max_response_bytes_per_request=_MAX_RESPONSE_BYTES,
-        )
-        if not capacity.allowed:
-            raise _ProviderSyncError(capacity.reason_code)
+        # 单场来源还需抢占跨场时隙。拒绝时同时退回本次区域容量，命中缓存时两者均不消耗。
+        from contextlib import nullcontext
+        with transaction.atomic() if reserve_on_miss else nullcontext():
+            capacity = reserve_race_data_transport_capacity(
+                provider=provider,
+                region_code=region,
+                now=decision_now,
+                proposed_requests=proposed_requests,
+                max_response_bytes_per_request=_MAX_RESPONSE_BYTES,
+            )
+            if not capacity.allowed:
+                raise _ProviderSyncError(capacity.reason_code)
+            if reserve_on_miss:
+                try:
+                    reserve_on_miss()
+                except ValueError as declined:
+                    reservation_retry_at = getattr(declined, "retry_after", None)
+                    raise
         payload, page_count, item_count = fetcher()
         completed_at = _safe_clock_value(clock=clock, fallback=decision_now)
         _artifact_path, artifact_sha256 = _write_snapshot_artifact(
@@ -546,7 +557,8 @@ def _get_or_fetch_shared_snapshot(
                 if isinstance(exc, _ProviderSyncError)
                 else "snapshot_fetch_failed"
             ),
-            retry_after=failed_at + timedelta(minutes=5),
+            retry_after=max(reservation_retry_at, failed_at) if reservation_retry_at else failed_at + timedelta(minutes=5),
+            allow_immediate_retry=bool(reservation_retry_at and reservation_retry_at <= failed_at),
             now=failed_at,
         )
         if isinstance(exc, _ProviderSyncError):
