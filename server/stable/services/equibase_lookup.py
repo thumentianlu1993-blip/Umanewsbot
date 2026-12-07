@@ -421,8 +421,8 @@ def fallback_observation(event, route, source, claim, catalogue_target=None):
     )
     if count and sum(r["status"] != "scratched" for r in rows) != count:
         raise ValueError("equibase_catalogue_count_mismatch")
-    chart_winners = {r["horse_name"] for r in rows if r["reported_finish_position"] == 1}
-    if any(not any(same_horse_name(w, chart) for chart in chart_winners) for w in winners):
+    chart_winners = [r for r in rows if r["reported_finish_position"] == 1]
+    if any(not any(same_horse_name(w, r["horse_name"]) and same_horse_name(w, r["field_provenance"]["chart_horse_name"]) for r in chart_winners) for w in winners):
         raise ValueError("equibase_catalogue_winner_mismatch")
     digest = hashlib.sha256(raw).hexdigest()
     evidence = {"url": acquisition_url, "sha256": digest, "fetched_at": observed.isoformat()}

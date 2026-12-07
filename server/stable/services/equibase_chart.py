@@ -167,15 +167,16 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
         )
 
     for n, name, rank in rows:
+        reported_name = name
         if card:
             matched = by_name.pop(horse_key(name), None)
             if not matched or matched[0] != n or not same_horse_name(matched[1], name):
                 raise ValueError("equibase_card_mismatch")
             name = matched[1]
         status = "dead_heat" if ranks[rank] > 1 else "finished"
-        participants.append(
-            participant(n, name, rank, status if rank is not None else "pulled_up")
-        )
+        row = participant(n, name, rank, status if rank is not None else "pulled_up")
+        row["field_provenance"]["chart_horse_name"] = reported_name
+        participants.append(row)
     scratches = _scratched_horses(text)
     if len(scratches) != len(by_name) or {horse_key(n) for n in scratches} != set(
         by_name

@@ -70,6 +70,18 @@ class USObservationTests(TestCase):
 
 
 class USResultErrorTests(TestCase):
+    def test_cancelled_empty_meeting_and_wrong_numbered_race_block_external_fallback(self):
+        from unittest.mock import patch
+        from stable.services.us_flat_collection import chart_from_final_summary
+        target = dict(venue='CD', local_date='2026-11-07', grade='G3', race_name='River City S.')
+        base = dict(date=target['local_date'], course=dict(name='Churchill Downs', country={'long_name':'United States'}))
+        for abandoned, races, reason in ((True, [], 'us_meeting_abandoned'),
+                (False, [{'name':'Race 8 - Other Stakes - Grade 3'}], 'us_sl_result_identity_mismatch')):
+            meeting = dict(meeting_summary={**base, 'abandoned':abandoned}, races=races)
+            with patch('stable.services.us_flat_collection.next_data', return_value={'meetings':[meeting]}):
+                with self.assertRaisesRegex(ValueError, reason):
+                    chart_from_final_summary(target, b'', bound_race_number='8')
+
     def test_split_stakes_use_verified_number_with_matching_title(self):
         from types import SimpleNamespace
         from datetime import date

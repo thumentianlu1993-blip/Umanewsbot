@@ -65,7 +65,7 @@ class USWorkflowTests(TestCase):
         self.assertEqual(value["result_phase"], "official")
         self.assertFalse(models.OperationLog.objects.filter(action_type="equibase_chart_lookup").exists())
 
-    def _chart_claim(self, *, winner="Example Bay", count="2", revoked=False, archive_hours=None, stale_catalogue=False, no_card=False, known_time=None):
+    def _chart_claim(self, *, winner="Example Bay", count="2", revoked=False, archive_hours=None, stale_catalogue=False, no_card=False, known_time=None, chart_origin=False, omit_time=False):
         self.enterContext(override_settings(RACE_DATA_SYNC_US_EQUIBASE_RESULTS_ENABLED=True))
         from copy import deepcopy
         from unittest.mock import MagicMock
@@ -103,6 +103,10 @@ class USWorkflowTests(TestCase):
             for number, name in [('1','Example Grey'),('2','Example Bay'),('3','Example Chestnut')]:
                 self.event.runners.create(horse_number=number,horse_name=name)
         pdf = (FIXTURES/'equibase-synthetic.pdf').read_bytes()
+        if chart_origin:
+            pdf = pdf.replace(b'Example Bay ', br'Example Bay \(IRE\) ')
+        if omit_time:
+            pdf = pdf.replace(b'Final Time:', b'Other Data:')
         if no_card:
             pdf = pdf.replace(b'Scratched Horse', b'Unrelated Field')
         http = MagicMock(status_code=200, headers={'Content-Type':'application/pdf'})
@@ -268,10 +272,10 @@ class USWorkflowTests(TestCase):
         self.assertIn('going', self.event.source_refs['us_race_metadata']['field_sources'])
         self.assertEqual(models.OperationLog.objects.filter(action_type='equibase_chart_lookup').count(),1)
 
-    def _late_primary(self, *, winning_time, corrected=False, no_card=False):
+    def _late_primary(self, *, winning_time, corrected=False, no_card=False, **chart_options):
         from copy import deepcopy
         from datetime import timedelta
-        result, _, _, policy = self._chart_claim(no_card=no_card)
+        result, _, _, policy = self._chart_claim(no_card=no_card, **chart_options)
         self.assertTrue(result['processed'], result)
         original = models.RaceResultObservation.objects.get(field_provenance__result_source='equibase')
         value = deepcopy(self.value)
@@ -294,6 +298,17 @@ class USWorkflowTests(TestCase):
                 replay, = claim_multisource_events(event_ids=[self.event.pk], now=later, historical=True)
                 self.assertTrue(run_multisource_claim(claim=replay, now=later, fetcher=self.fetch)['processed'])
         return applied, original
+
+    def test_catalogue_cannot_contradict_origin_when_card_omits_it(self):
+        result, _, _, _ = self._chart_claim(winner="Example Bay (GB)", chart_origin=True)
+        self.assertFalse(result["processed"])
+        self.assertFalse(self.event.results.exists())
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=False)
+    def test_inherited_time_remains_protected_when_pdf_omits_final_time(self):
+        result, _ = self._late_primary(winning_time='1:45.20', corrected=True,
+                                       known_time='1:40.20', omit_time=True)
+        self.assertEqual(result['reason'], 'correction_apply_disabled')
 
     def test_chart_cannot_replace_previously_verified_winning_time(self):
         result, _, _, _ = self._chart_claim(known_time='1:45.20')

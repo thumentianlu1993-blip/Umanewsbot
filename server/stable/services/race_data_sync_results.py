@@ -677,27 +677,37 @@ def apply_data_sync_result_observation(
                 and winning_times_conflict(previous_meta.get("winning_time"), new_time)):
             return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
         changed_winning_time = False
-        chart = None
         if prior and us_source(source) and prior.source_identity_id == source.pk and not provenance.get("result_source"):
             if prior.field_provenance.get("result_source") == "equibase":
                 chart = prior
-                old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
-                changed_winning_time = winning_times_conflict(old_time, new_time)
-                if changed_winning_time and not (observation.result_phase == "corrected" and provenance.get("correction_marker")):
-                    return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
-            elif prior.raw_sha256 == observation.raw_sha256:
-                # 同一补全回执重放时仍使用这场已投影的成绩单核验名字。
+            else:
                 revision = models.RaceEventRevision.objects.filter(event=event, kind="result",
                     primary_observation__source_identity=source, primary_observation__field_provenance__result_source="equibase"
                 ).select_related("primary_observation").order_by("-revision_no").first()
                 chart = revision.primary_observation if revision else None
-        if chart:
-            previous_names = {(r["external_runner_id"], r["number"]): r["horse_name"]
-                              for r in chart.normalized_payload["participants"]}
-            for row in rows:
-                name = previous_names.get((row["external_runner_id"], row["number"]))
-                if name and same_horse_name(name, row["horse_name"]):
-                    row["horse_name"] = name
+            if chart:
+                published_time = previous_meta.get("winning_time") if previous_meta.get("external_race_id") == source.external_race_id else None
+                old_time = (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")
+                changed_winning_time = any(winning_times_conflict(t, new_time) for t in (published_time, old_time))
+                marked = observation.result_phase == "corrected" and provenance.get("correction_marker")
+                if changed_winning_time and not marked:
+                    return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+                if changed_winning_time and not correction_apply_enabled:
+                    return DataSyncResultApplyDecision("rejected", "correction_apply_disabled")
+                if not marked and (prior.pk == chart.pk or observation.raw_sha256 == prior.raw_sha256):
+                    previous_rows = {(r["external_runner_id"], r["number"]): r for r in chart.normalized_payload["participants"]}
+                    for row in rows:
+                        matched = previous_rows.get((row["external_runner_id"], row["number"]))
+                        if not matched:
+                            continue
+                        chart_name = matched.get("field_provenance", {}).get("chart_horse_name", matched["horse_name"])
+                        if (same_horse_name(matched["horse_name"], row["horse_name"])
+                                and not same_horse_name(chart_name, row["horse_name"])):
+                            return DataSyncResultApplyDecision("rejected", "result_roster_incomplete")
+                        if same_horse_name(matched["horse_name"], row["horse_name"]):
+                            row["horse_name"] = matched["horse_name"]
+                            if matched["status"] == "pulled_up" and row["status"] == "did_not_finish":
+                                row["status"] = "pulled_up"
         roster_mapping = None
         participants_by_external_id: dict[
             str, models.RaceEventParticipant | None
@@ -890,7 +900,7 @@ def apply_data_sync_result_observation(
                 )
             except (ValueError, TypeError):
                 same_facts = False
-            if same_facts:
+            if same_facts and not changed_winning_time:
                 if terminal_phase and project_current and lifecycle_trusted:
                     if us_source(source):
                         from .us_basic_fields import apply_metadata_locked
@@ -933,14 +943,14 @@ def apply_data_sync_result_observation(
             candidate_source_class=candidate_source_class,
             candidate_observed_at=candidate_watermark,
             has_current_value=current is not None,
-            values_equal=current_hash == content_sha256 or same_source_facts,
+            values_equal=not changed_winning_time and (current_hash == content_sha256 or same_source_facts),
             manual_locked=bool(
                 manual_locks.get("results")
                 or manual_locks.get("result")
                 or manual_locks.get("status")
             ),
         )
-        if current is not None and (current_hash == content_sha256 or same_source_facts):
+        if current is not None and not changed_winning_time and (current_hash == content_sha256 or same_source_facts):
             models.RaceEventRevisionEvidence.objects.get_or_create(
                 revision=current, observation=observation, defaults={"role": "supporting"})
             return DataSyncResultApplyDecision(

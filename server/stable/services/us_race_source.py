@@ -170,7 +170,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         try:
             report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
                 programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
-                resolve_single_target=resolve_target)
+                bound_race_number=expected_number, resolve_single_target=resolve_target)
         except (ValueError, OSError) as exc:
             exc.us_catalogue_target = current_target
             raise
