@@ -82,11 +82,16 @@ class USWorkflowTests(TestCase):
         tr, = [tr for tr in page.select('tbody tr') if 'river city' in tr.get_text().casefold()]
         cells = tr.find_all('td', recursive=False)
         cells[9].string, cells[11].string = count, winner
+        if stale_catalogue:
+            # 赛前目录按名称建键，终报补上场号后同场改用官方编号建键。
+            anchor = cells[3].find('a')
+            anchor['href'] = anchor['href'].replace('DT=11/7/2026', 'DT=11/07/2026')
         self.docs[annual_url] = page.encode()
         bound, = [t for t in parse_toba_calendar(self.docs[annual_url], url=annual_url)['items']
-                  if t['candidate_key'] == self.target['toba']['candidate_key']]
+                  if t['venue'] == 'CD' and t['race_name'] == self.target['toba']['race_name']]
         if stale_catalogue:
-            bound = {**bound, 'winner': '', 'field_size_raw': ''}
+            self.assertNotEqual(bound['candidate_key'], self.target['toba']['candidate_key'])
+            bound = {**self.target['toba'], 'winner': '', 'field_size_raw': ''}
         self.event.source_refs = {'us_target_v1': bound, 'us_race_metadata': {
             'external_race_id': self.value['external_race_id'],
             'going': 'firm', 'field_sources': {'going': {'url': annual_url, 'sha256': bound['raw_sha256']}}}}
@@ -156,6 +161,34 @@ class USWorkflowTests(TestCase):
         result, request, _, _ = self._chart_claim(archive_hours=48)
         self.assertTrue(result['processed'], result)
         request.assert_called_once()
+
+    def test_resolved_secondary_fault_stays_resolved_during_next_primary_gap(self):
+        result, _, _, policy = self._chart_claim()
+        self.assertTrue(result['processed'], result)
+        checkpoint = self.event.live_tracking.provider_checkpoints.get(data_kind='result')
+        checkpoint.failure_diagnostic = {'resolved_at': NOW.isoformat(), 'needs_attention': False,
+            'equibase': {'fault': True, 'needs_attention': True, 'reason': 'equibase_chart_identity'}}
+        checkpoint.save(update_fields=['failure_diagnostic'])
+        with patch('stable.services.race_data_source_adapters.load_multisource_policy', return_value=policy), patch(
+                'stable.services.us_race_source.fetch_us_observation', side_effect=ValueError('not_published')):
+            claim, = claim_multisource_events(event_ids=[self.event.pk], now=NOW, historical=True)
+            self.assertEqual(run_multisource_claim(claim=claim, now=NOW)['reason'], 'not_published')
+        checkpoint.refresh_from_db()
+        self.assertFalse(checkpoint.failure_diagnostic['needs_attention'])
+
+    def test_nsa_same_slot_conflict_when_number_only_on_registered_identity(self):
+        from types import SimpleNamespace
+        from stable.services.us_race_source import fetch_us_observation
+        day = str(self.event.local_date)
+        self.event.source_refs = {'us_target_v1': dict(provider='nsa', venue='FX', local_date=day,
+            candidate_key='book-51', source_race_id='51', race_name='Target Stakes')}
+        route = SimpleNamespace(venue_aliases={'FX': ['Foxfield']})
+        report = dict(results=[dict(candidate_key='book-52', venue='FX', local_date=day, race_number=6)],
+            errors=[dict(candidate_key='book-51', reason='us_nsa_expected_result_missing')])
+        with patch('stable.services.us_prerelease_collection.collect_nsa', return_value=report), self.assertRaisesRegex(
+                ValueError, 'us_nsa_occurrence_identity_conflict'):
+            fetch_us_observation(event=self.event, route=route, now=NOW, fetcher=self.fetch, kind='result',
+                source_identity=SimpleNamespace(external_race_id=f'FX:{day}:6'))
 
     def test_official_observation_already_retained_in_shadow_skips_chart(self):
         from datetime import timedelta
@@ -247,6 +280,9 @@ class USWorkflowTests(TestCase):
                 'stable.services.us_race_source.fetch_us_observation', return_value=value):
             claim, = claim_multisource_events(event_ids=[self.event.pk], now=later, historical=True)
             applied = run_multisource_claim(claim=claim, now=later, fetcher=self.fetch)
+            if applied['processed']:
+                replay, = claim_multisource_events(event_ids=[self.event.pk], now=later, historical=True)
+                self.assertTrue(run_multisource_claim(claim=replay, now=later, fetcher=self.fetch)['processed'])
         return applied, original
 
     def test_late_primary_cannot_change_winning_time_while_filling_empty_fields(self):

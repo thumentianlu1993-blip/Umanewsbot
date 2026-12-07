@@ -291,6 +291,12 @@ def runner_slot_identity_matches(*, event, source, runner, external_runner_id, h
         return True
     if _identity_text(runner.horse_name) == _identity_text(horse_name):
         return True
+    if us_source(source) and external_runner_id == "number:" + str(runner.horse_number):
+        # 同号下只接受国别后缀的省略；两个明确而不同的国别仍是身份冲突。
+        suffix = r"\s+\((?:ire|gb|fr|chi|arg|aus|nz|can|usa|jpn|ger|brz|per|saf)\)$"
+        first, second = _identity_text(runner.horse_name), _identity_text(horse_name)
+        if re.sub(suffix, "", first) == second or first == re.sub(suffix, "", second):
+            return True
     crosswalk = source.identity_fields.get("reviewed_runner_crosswalk", {})
     return bool(
         isinstance(crosswalk, dict)

@@ -343,7 +343,8 @@ def fallback_observation(event, route, source, claim, catalogue_target=None):
     for key, target_info in (("bound_catalogue", binding), ("catalogue", catalogue_target)):
         if not target_info or target_info.get("provider") != "toba":
             continue
-        if (any(binding.get(k) != target_info.get(k) for k in ("provider", "venue", "candidate_key", "local_date"))
+        if (any(binding.get(k) != target_info.get(k) for k in ("provider", "venue", "local_date"))
+                or (target_info.get("candidate_key") != binding.get("candidate_key") and str(target_info.get("source_race_id")) != str(number))
                 or target_info.get("source_race_id") and str(target_info["source_race_id"]) != str(number)
                 or title_key(track, binding["race_name"]) != title_key(track, target_info["race_name"])):
             raise ValueError("equibase_catalogue_identity")

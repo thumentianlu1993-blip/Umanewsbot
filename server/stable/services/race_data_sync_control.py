@@ -3065,7 +3065,8 @@ def finish_multisource_claim(
             else:
                 diagnostic = failure_state(checkpoint.failure_diagnostic, reason=reason_code, now=now,
                     parser_version=parser_version, evidence=evidence)
-                secondary = (checkpoint.failure_diagnostic or {}).get("equibase", {})
+                previous = checkpoint.failure_diagnostic or {}
+                secondary = {} if previous.get("resolved_at") else previous.get("equibase", {})
                 if equibase_reason and (is_fault(equibase_reason) or not secondary.get("fault")):
                     secondary = failure_state(
                         secondary, reason=equibase_reason, now=now,

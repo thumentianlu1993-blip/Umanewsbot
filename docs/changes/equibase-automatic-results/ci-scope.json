@@ -47,7 +47,7 @@
       "path": "docs/changes/equibase-automatic-results/test_cases.md",
       "status": "added",
       "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "after_hash": "e01d1b5887437ad2c73d9394f061731adeb3c0c9106330b32565d448d5604f9c",
+      "after_hash": "549bf542e1d601d24292884d0011b04d45b70c69b2ad57b99579e9a35d6c0c08",
       "before_mode": null,
       "after_mode": "100644"
     },
@@ -119,7 +119,7 @@
       "path": "server/stable/services/equibase_lookup.py",
       "status": "modified",
       "before_hash": "52d5d194cae4c3e311537de1d0f1f01b6d8ddc82a7b7ce62c7a038383027c3c2",
-      "after_hash": "b720e42efa133dd1657f77c9e8fd12e4b17817f6eca63f2bf3dd488cd0b516f8",
+      "after_hash": "89e940a8871ad62e681bb740d34392ea6fc95beaa1c25356dd854b631bda6110",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -135,7 +135,7 @@
       "path": "server/stable/services/race_data_source_adapters.py",
       "status": "modified",
       "before_hash": "5b2fb6ad46e675f5527373b362c37d8e7007de84f763d970c42c6c27aa3b820c",
-      "after_hash": "66d65220300975196559ec769a8d46394e11a1af719f909fa0b4a23a4d595dd2",
+      "after_hash": "cd208785d06241f8a7063461453075e6fbd4e1ed652cba390dd3bc2c0511dff9",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -143,7 +143,7 @@
       "path": "server/stable/services/race_data_sync_control.py",
       "status": "modified",
       "before_hash": "6229869e383dc9ff8d703e83fad586be849ee085c6bafbd873e36fe8aa649bb2",
-      "after_hash": "d30db9dfb6dcb77733042178de3fb52f7b6058d965f4a3d18f169c1ab1bb0b8b",
+      "after_hash": "98b8d5b17910e5b3711a9096f11caf5d71f43c19167d2934a7d0562f6b388e9d",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -159,7 +159,7 @@
       "path": "server/stable/services/race_data_sync_results.py",
       "status": "modified",
       "before_hash": "2d03977622168062a2cdd64b58f9a6d6dd4840ccb514b01195b2acbf6b9a0bf3",
-      "after_hash": "d8b45c3c8e8461db67878a0d4f73ab0430597dc4635b20949da09f21e152b475",
+      "after_hash": "af2fdf7f6a0b3512f5d5fb40708ae28b45e86eacbbabcf0add6159a9c4302c56",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -183,7 +183,7 @@
       "path": "server/stable/services/us_flat_collection.py",
       "status": "modified",
       "before_hash": "3b68a9c446a315cb89805a3b17089d9339331edfd1538df9beb7bdd0eded825d",
-      "after_hash": "d221fabba13cbaea0d0490e5724b9432aae29b6c08ac580b3e6d2bf503d188dc",
+      "after_hash": "f874d9eaf15ddc388b4043167c37f21de42fb8c6235ff32dc36083d9fc527225",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -191,7 +191,7 @@
       "path": "server/stable/services/us_race_source.py",
       "status": "modified",
       "before_hash": "279d5d7f7985dad4bbdd1cfb8871ce2b6f6ae67e4e4fa4d3422634dc994ff64c",
-      "after_hash": "05ddfcc33b26aa748fe9bcef8cc5d64055d7086c5b937338fc4e2695611f9d4f",
+      "after_hash": "acbbcac18449f8b04dcd47cdf35917f1cb21540dc667deed14ddf4932ba8b192",
       "before_mode": "100644",
       "after_mode": "100644"
     },
@@ -215,7 +215,7 @@
       "path": "server/stable/test_us_workflow.py",
       "status": "modified",
       "before_hash": "fd1445853b1e9f7b6dc17fe1065ba4a6f895c92cedccb24fd4dcf15f5b24de0f",
-      "after_hash": "45f09642b4936e53deaef36108b61418378d93c42be59dbcf35e90973897657d",
+      "after_hash": "84f13ca0b9138d7bed401b84fab82aefcf410fa19eec6f4fedc7cc11d89d9ea8",
       "before_mode": "100644",
       "after_mode": "100644"
     },

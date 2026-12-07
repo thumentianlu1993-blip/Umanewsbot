@@ -107,7 +107,7 @@ class ObservationStore:
         pass
 
 
-def fetch_us_observation(*, event, route, now, fetcher, kind):
+def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=None):
     if kind != 'result':
         from .us_pre_race import fetch_preview, card_observation
         return card_observation(fetch_preview(event,route=route,now=now,fetcher=fetcher),route=route)
@@ -119,21 +119,50 @@ def fetch_us_observation(*, event, route, now, fetcher, kind):
         raise ValueError('us_event_target_missing')
     store=ObservationStore(route=route,now=now,fetcher=fetcher)
     day=date.fromisoformat(binding['local_date'])
+    expected_number = str(binding.get("race_number") or (binding.get("source_race_id") if binding["provider"] != "nsa" else "") or "")
+    if source_identity is not None:
+        prefix = f"{binding['venue']}:{day}:"
+        physical_id = source_identity.external_race_id
+        if not physical_id.startswith(prefix) or not re.fullmatch(r"[1-9][0-9]?", physical_id[len(prefix):]):
+            raise ValueError("us_observation_identity")
+        if expected_number and expected_number != physical_id[len(prefix):]:
+            raise ValueError("us_observation_identity")
+        expected_number = physical_id[len(prefix):]
     current_target = {}
     if binding['provider']=='nsa':
         report=collect_nsa(store,start=day,end=day)
         from .us_prerelease_collection import NSA_CODES
-        if any(str(row.get('race_number')) == str(binding.get('race_number'))
+        if expected_number and any(str(row.get('race_number')) == expected_number
                and row.get('local_date') == binding['local_date']
                and NSA_CODES.get(row.get('venue'), row.get('venue')) == binding['venue']
                and row['candidate_key'] != binding['candidate_key'] for row in report['results']):
             raise ValueError('us_nsa_occurrence_identity_conflict')
         results=[r for r in report['results'] if r['candidate_key']==binding['candidate_key']]
     else:
+        from .equibase_chart import title_key
+
+        def resolve_target(rows, conflicts):
+            def relevant(row):
+                return (row.get('venue') == binding['venue'] and row.get('local_date') == binding['local_date']
+                        and (row['candidate_key'] == binding['candidate_key']
+                             or expected_number and (str(row.get('source_race_id')) == expected_number
+                                 or title_key(binding['venue'], row['race_name']) == title_key(binding['venue'], binding['race_name']))))
+            matches = [r for r in rows if relevant(r)]
+            if len(matches) > 1 or any(relevant(r) for r in conflicts):
+                raise ValueError('us_calendar_source_conflict')
+            if matches:
+                row = matches[0]
+                if (title_key(binding['venue'], row['race_name']) != title_key(binding['venue'], binding['race_name'])
+                        or row.get('source_race_id') and expected_number and str(row['source_race_id']) != expected_number):
+                    raise ValueError('us_calendar_source_conflict')
+                current_target.update(row)
+                return row['candidate_key']
+            return None
+
         try:
             report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
                 programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
-                on_single_target=current_target.update)
+                resolve_single_target=resolve_target)
         except (ValueError, OSError) as exc:
             exc.us_catalogue_target = current_target
             raise

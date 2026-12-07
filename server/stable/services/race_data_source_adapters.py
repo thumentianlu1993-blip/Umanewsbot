@@ -592,7 +592,7 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
         from .us_race_source import fetch_us_observation
         try:
             value = fetch_us_observation(event=event, route=route, now=now,
-                fetcher=fetcher or fetch_source_page, kind=kind)
+                fetcher=fetcher or fetch_source_page, kind=kind, source_identity=source)
         except (ValueError, OSError) as exc:
             from .equibase_lookup import fallback_observation
             # 单场缺报或主来源不可用；冲突、权限与容量错误继续由原任务处理。
