@@ -123,7 +123,8 @@ def chart_from_final_summary(target, raw, *, bound_race_number=None):
             slot = re.match(r'Race ([1-9][0-9]*)\b', summary['name'])
             name = re.fullmatch(r'Race ([1-9][0-9]*) - (.+?) - Grade ([123])', summary['name'])
             same_title = name and race_key(re.sub(r' Stakes$', ' S', name[2], flags=re.I)) == race_key(target['race_name'])
-            if expected and slot and slot[1] == expected and not same_title:
+            advertised_title = summary['name'][slot.end():].strip(' -') if slot else ''
+            if expected and slot and slot[1] == expected and advertised_title and not same_title:
                 raise ValueError('us_sl_result_identity_mismatch')
             if same_title:
                 if expected and name[1] != expected:

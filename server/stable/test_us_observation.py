@@ -76,6 +76,7 @@ class USResultErrorTests(TestCase):
         target = dict(venue='CD', local_date='2026-11-07', grade='G3', race_name='River City S.')
         base = dict(date=target['local_date'], course=dict(name='Churchill Downs', country={'long_name':'United States'}))
         for abandoned, races, reason in ((True, [], 'us_meeting_abandoned'),
+                (False, [{'name':'Race 8'}], 'not_published'),
                 (False, [{'name':'Race 8 - Other Stakes - Grade 3'}], 'us_sl_result_identity_mismatch')):
             meeting = dict(meeting_summary={**base, 'abandoned':abandoned}, races=races)
             with patch('stable.services.us_flat_collection.next_data', return_value={'meetings':[meeting]}):
