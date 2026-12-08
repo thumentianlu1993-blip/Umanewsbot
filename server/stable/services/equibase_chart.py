@@ -9,7 +9,7 @@ import pdfplumber
 from pdfplumber.utils import extract_words
 
 from .us_venues import VENUES
-from .us_flat_results import horse_key
+from .us_flat_results import horse_key, same_horse_name
 
 
 # Equibase 成绩单的赛场抬头及已由留存原件核实的冠名。
@@ -47,13 +47,12 @@ def _rows(page):
     )
     positions = sorted(columns.values())
 
-    def cell(chars, label, *, raised=False):
+    def cell(chars, label, *, baseline=None):
         lo = columns[label] - 0.5
         hi = next(x for x in positions if x > lo + 1) - 0.5
         selected = [c for c in chars if lo <= c["x0"] < hi and c["text"].strip()]
-        if raised and selected:
-            size = max(c["size"] for c in selected)
-            selected = [c for c in selected if abs(c["size"] - size) < 0.1]
+        if baseline is not None:
+            selected = [c for c in selected if abs(c["y0"] - baseline) < 1]
         return "".join(c["text"] for c in sorted(selected, key=lambda c: c["x0"]))
 
     rows = []
@@ -62,7 +61,10 @@ def _rows(page):
             continue
         chars = line["chars"]
         number = cell(chars, "Pgm")
-        foot = cell(chars, "Fin", raised=True)
+        program_digits = [c for c in chars if columns["Pgm"] - 0.5 <= c["x0"] < columns["Horse"] - 0.5 and c["text"].isdigit()]
+        if not program_digits:
+            raise ValueError("equibase_unsupported_runner")
+        foot = cell(chars, "Fin", baseline=program_digits[0]["y0"])
         name = re.search(
             r"\s" + re.escape(number) + r"\s+(.+?)\s*\(([^()]*)\)\s+\d{2,3}\s",
             line["text"],
@@ -75,7 +77,7 @@ def _rows(page):
         ):
             raise ValueError("equibase_unsupported_runner")
         rows.append((number, name[1].strip(), None if pulled_up else int(foot)))
-    if not rows or len({r[0] for r in rows}) != len(rows):
+    if not rows or len({r[0] for r in rows}) != len(rows) or len({horse_key(r[1]) for r in rows}) != len(rows):
         raise ValueError("equibase_incomplete_table")
     ranks = Counter(r[2] for r in rows if r[2] is not None)
     if not ranks:
@@ -165,19 +167,22 @@ def parse_pdf(raw, *, day, track, number, race_name, card, starter_count=None):
         )
 
     for n, name, rank in rows:
+        reported_name = name
         if card:
             matched = by_name.pop(horse_key(name), None)
-            if not matched or matched[0] != n:
+            if not matched or matched[0] != n or not same_horse_name(matched[1], name):
                 raise ValueError("equibase_card_mismatch")
             name = matched[1]
         status = "dead_heat" if ranks[rank] > 1 else "finished"
-        participants.append(
-            participant(n, name, rank, status if rank is not None else "did_not_finish")
-        )
+        row = participant(n, name, rank, status if rank is not None else "pulled_up")
+        row["field_provenance"]["chart_horse_name"] = reported_name
+        participants.append(row)
     scratches = _scratched_horses(text)
     if len(scratches) != len(by_name) or {horse_key(n) for n in scratches} != set(
         by_name
     ):
+        raise ValueError("equibase_scratches_mismatch")
+    if any(not same_horse_name(s, by_name[horse_key(s)][1]) for s in scratches):
         raise ValueError("equibase_scratches_mismatch")
     for n, name in by_name.values():
         if not n:

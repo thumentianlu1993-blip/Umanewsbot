@@ -61,3 +61,22 @@ def blocking_multisource_manual_locks(event):
     """美国多源writer从不改场地；场地人工锁保留，不扩大为逐匹赛果锁。"""
     retained={'surface'} if event.country_region=='united_states' else set()
     return any(value for field,value in (event.manual_lock_flags or {}).items() if field not in retained)
+
+def fill_result_runner_gaps(event, runner, row, source):
+    """只补由赛果创建、目前为空且未锁定的参赛字段。"""
+    values = {k: row[k] for k in ("barrier", "jockey_name", "trainer_name", "carried_weight")}
+    values["odds_value"] = result_odds(row["field_provenance"])
+    locks = set(event.field_authorities.filter(subject_type="participant",
+        subject_key__in=(runner.external_runner_id, row["external_runner_id"],
+                         source.source_key + ":" + row["external_runner_id"]), manual_lock=True
+    ).values_list("field_name", flat=True))
+    locks.update(k for k, v in (runner.manual_lock_flags or {}).items() if v)
+    changed = []
+    for key, value in values.items():
+        if value and not getattr(runner, key) and key not in locks:
+            setattr(runner, key, value)
+            changed.append(key)
+    if "odds_value" in changed:
+        refs = public_refs(row["field_provenance"])
+        runner.source_refs.update({k: refs[k] for k in ("odds_source", "odds_observed_at")})
+    return changed

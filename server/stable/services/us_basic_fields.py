@@ -3,6 +3,21 @@ from decimal import Decimal
 import re
 
 
+def winning_duration(value):
+    """官方和 DRF 短途时间可分别使用 56.42 和 :56.42。"""
+    match = re.fullmatch(r"(?:(\d*):)?(\d{1,2}(?:\.\d+)?)", str(value or ""))
+    if not match:
+        return None
+    return Decimal(match[1] or "0") * 60 + Decimal(match[2])
+
+
+def winning_times_conflict(first, second):
+    if not first or not second or first == second:
+        return False
+    a, b = winning_duration(first), winning_duration(second)
+    return a is None or b is None or a != b
+
+
 def catalogue_values(target):
     values={}
     if target.get('provider')=='nsa' and target.get('distance_text'):values['distance_text']=target['distance_text']
@@ -102,8 +117,8 @@ def apply_metadata_locked(*, event, source, observation, now, source_class):
                 and previous.get('external_race_id') == meta['external_race_id']
                 and previous.get('local_date', meta['local_date']) == meta['local_date']):
             meta = {**meta, **previous,
-                    'field_sources': {**previous.get('field_sources', {}), **meta.get('field_sources', {})},
-                    'winning_time': meta.get('winning_time') or previous.get('winning_time', '')}
+                    'field_sources': {**meta.get('field_sources', {}), **previous.get('field_sources', {})},
+                    'winning_time': previous.get('winning_time') or meta.get('winning_time', '')}
         refs['us_race_metadata']=meta;changed.add('source_refs')
     if changed:
         event.source_refs=refs

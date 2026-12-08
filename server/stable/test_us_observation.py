@@ -70,6 +70,42 @@ class USObservationTests(TestCase):
 
 
 class USResultErrorTests(TestCase):
+    def test_cancelled_empty_meeting_and_wrong_numbered_race_block_external_fallback(self):
+        from unittest.mock import patch
+        from stable.services.us_flat_collection import chart_from_final_summary
+        target = dict(venue='CD', local_date='2026-11-07', grade='G3', race_name='River City S.')
+        base = dict(date=target['local_date'], course=dict(name='Churchill Downs', country={'long_name':'United States'}))
+        for abandoned, races, reason in ((True, [], 'us_meeting_abandoned'),
+                (False, [{'name':'Race 8'}], 'not_published'),
+                (False, [{'name':'Race 8 - Other Stakes - Grade 3'}], 'us_sl_result_identity_mismatch')):
+            meeting = dict(meeting_summary={**base, 'abandoned':abandoned}, races=races)
+            with patch('stable.services.us_flat_collection.next_data', return_value={'meetings':[meeting]}):
+                with self.assertRaisesRegex(ValueError, reason):
+                    chart_from_final_summary(target, b'', bound_race_number='8')
+
+    def test_split_stakes_use_verified_number_with_matching_title(self):
+        from types import SimpleNamespace
+        from datetime import date
+        from unittest.mock import patch
+        from stable.services.us_race_source import fetch_us_observation
+
+        target = dict(provider="toba", venue="BEL", local_date="2026-10-25", candidate_key="split-8",
+                      source_race_id="8", race_name="GLEN COVE S.")
+        other = {**target, "candidate_key": "split-5", "source_race_id": "5"}
+        def collect(*args, resolve_single_target, **kwargs):
+            self.assertEqual(resolve_single_target([other, target], []), target["candidate_key"])
+            with self.assertRaisesRegex(ValueError, "source_conflict"):
+                resolve_single_target([other], [])
+            with self.assertRaisesRegex(ValueError, "source_conflict"):
+                resolve_single_target([other, target], [target])
+            return {"results": [], "errors": [{"reason": "not_published"}]}
+
+        with patch("stable.services.us_flat_collection.collect_flat_results", side_effect=collect), self.assertRaisesRegex(
+                ValueError, "not_published"):
+            fetch_us_observation(event=SimpleNamespace(local_date=date(2026,10,25),source_refs={"us_target_v1":target}),
+                route=SimpleNamespace(venue_aliases={"BEL":[]}),now=datetime(2026,10,26,tzinfo=timezone.utc),
+                fetcher=None,kind="result")
+
     def test_missing_chart_reason_and_retry_survive_observation_boundary(self):
         from datetime import date, timedelta
         from types import SimpleNamespace

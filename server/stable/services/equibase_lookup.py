@@ -157,6 +157,11 @@ def chart_target(event, now, external_id=None):
                 or other.get("local_date", str(event.local_date)) != str(event.local_date)
                 or other.get("venue", track) != track or linked.source_refs.get("track_code", track) != track):
             return None
+        if other.get("provider") == binding.get("provider") == "nsa":
+            book_ids = {str(b.get("book_race_id") or b.get("source_race_id") or "").split(":")[0]
+                        for b in (binding, other)} - {""}
+            if len(book_ids) > 1:
+                return None
         numbers.append(other.get("race_number"))
         if other.get("provider") != "nsa":
             numbers.append(other.get("source_race_id"))
@@ -180,9 +185,8 @@ def chart_target(event, now, external_id=None):
     if meta.get(
         "external_race_id"
     ) == f"{track}:{event.local_date}:{number}" and meta.get("off_time"):
-        time_match = re.fullmatch(
-            r"(?:(\d+):)?(\d{1,2}(?:\.\d+)?)", str(meta.get("winning_time") or "")
-        )
+        from .us_basic_fields import winning_duration
+        elapsed = winning_duration(meta.get("winning_time"))
         try:
             off = datetime.fromisoformat(meta["off_time"])
         except (TypeError, ValueError):
@@ -190,8 +194,7 @@ def chart_target(event, now, external_id=None):
         if timezone.is_naive(off) or off.astimezone(ZoneInfo(event.timezone_name)).date() != event.local_date:
             return None
         start = off
-        duration = (timedelta(minutes=int(time_match[1] or 0), seconds=float(time_match[2]))
-                    if time_match else timedelta(minutes=5))
+        duration = timedelta(seconds=float(elapsed)) if elapsed is not None else timedelta(minutes=5)
         finish = start + duration
     if (
         not finish
@@ -359,10 +362,11 @@ def fallback_observation(event, route, source, claim, catalogue_target=None):
                 raise ValueError("equibase_catalogue_count")
             counts.add(int(count_raw))
         if winner_raw:
-            winners.add(horse_key(winner_raw))
+            winners.add(winner_raw)
         if (count_raw or winner_raw) and not any(receipt["sha256"] == sha for receipt in catalogue_sources.values()):
-            catalogue_sources[key] = {"url": catalogue_url, "sha256": sha}
-    if len(counts) > 1 or len(winners) > 1:
+            catalogue_sources[key] = {"url": catalogue_url, "sha256": sha, "starter_count": count_raw, "winner": winner_raw}
+    from .us_flat_results import same_horse_name
+    if len(counts) > 1 or any(not same_horse_name(a, b) for a in winners for b in winners):
         raise ValueError("equibase_catalogue_conflict")
     count = next(iter(counts), None)
     if not card and not count:
@@ -417,8 +421,8 @@ def fallback_observation(event, route, source, claim, catalogue_target=None):
     )
     if count and sum(r["status"] != "scratched" for r in rows) != count:
         raise ValueError("equibase_catalogue_count_mismatch")
-    chart_winners = {horse_key(r["horse_name"]) for r in rows if r["reported_finish_position"] == 1}
-    if not winners.issubset(chart_winners):
+    chart_winners = [r for r in rows if r["reported_finish_position"] == 1]
+    if any(not any(same_horse_name(w, r["horse_name"]) and same_horse_name(w, r["field_provenance"]["chart_horse_name"]) for r in chart_winners) for w in winners):
         raise ValueError("equibase_catalogue_winner_mismatch")
     digest = hashlib.sha256(raw).hexdigest()
     evidence = {"url": acquisition_url, "sha256": digest, "fetched_at": observed.isoformat()}

@@ -135,20 +135,28 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         if expected_number and any(str(row.get('race_number')) == expected_number
                and row.get('local_date') == binding['local_date']
                and NSA_CODES.get(row.get('venue'), row.get('venue')) == binding['venue']
-               and row['candidate_key'] != binding['candidate_key'] for row in report['results']):
+               and row['candidate_key'] != binding['candidate_key'] for row in [*report.get('targets', []), *report['results']]):
             raise ValueError('us_nsa_occurrence_identity_conflict')
         results=[r for r in report['results'] if r['candidate_key']==binding['candidate_key']]
     else:
         from .equibase_chart import title_key
 
         def resolve_target(rows, conflicts):
-            def relevant(row):
-                return (row.get('venue') == binding['venue'] and row.get('local_date') == binding['local_date']
-                        and (row['candidate_key'] == binding['candidate_key']
-                             or expected_number and (str(row.get('source_race_id')) == expected_number
-                                 or title_key(binding['venue'], row['race_name']) == title_key(binding['venue'], binding['race_name']))))
-            matches = [r for r in rows if relevant(r)]
-            if len(matches) > 1 or any(relevant(r) for r in conflicts):
+            def same_venue_day(row):
+                return row.get('venue') == binding['venue'] and row.get('local_date') == binding['local_date']
+
+            def same_title(row):
+                return title_key(binding['venue'], row['race_name']) == title_key(binding['venue'], binding['race_name'])
+
+            def candidate(row):
+                return (row['candidate_key'] == binding['candidate_key']
+                        or expected_number and (str(row.get('source_race_id')) == expected_number
+                            or not row.get('source_race_id') and same_title(row)))
+
+            local = [r for r in rows if same_venue_day(r)]
+            matches = [r for r in local if candidate(r)]
+            if (len(matches) > 1 or any(candidate(r) for r in conflicts if same_venue_day(r))
+                    or not matches and expected_number and any(same_title(r) for r in local)):
                 raise ValueError('us_calendar_source_conflict')
             if matches:
                 row = matches[0]
@@ -162,7 +170,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         try:
             report=collect_flat_results(store,start=day,end=day,target_keys={binding['candidate_key']},
                 programme_sources={binding['candidate_key']:binding['programme_url']} if binding.get('programme_url') else None,
-                resolve_single_target=resolve_target)
+                bound_race_number=expected_number, resolve_single_target=resolve_target)
         except (ValueError, OSError) as exc:
             exc.us_catalogue_target = current_target
             raise
@@ -172,6 +180,8 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         if binding['provider'] == 'nsa':
             errors = [e for e in errors if not e.get('candidate_key') or e['candidate_key'] == binding['candidate_key']]
         reasons={x.get('reason','') for x in errors}
+        if reasons == {'us_nsa_entries_missing', 'us_nsa_expected_result_missing'}:
+            reasons = {'us_nsa_entries_missing'}
         reason = next(iter(reasons)) if len(reasons) == 1 else 'us_result_unavailable'
         if not reasons:
             reason = 'not_published' if not results else 'us_result_ambiguous'

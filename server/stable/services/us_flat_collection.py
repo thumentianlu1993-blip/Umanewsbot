@@ -106,21 +106,34 @@ def sl_result_url(raw, identity):
     return matches[0] if matches else None
 
 
-def chart_from_final_summary(target, raw):
+def chart_from_final_summary(target, raw, *, bound_race_number=None):
     """DRF月目录已上架、汇总页未更新时，以独立终报确定唯一单场身份。"""
     matches = []
+    expected = str(bound_race_number or target.get('source_race_id') or '')
+    other_occurrence = False
     for meeting in next_data(raw)['meetings']:
         parent = meeting['meeting_summary']
         course = parent['course']
         if (course['country']['long_name'] != 'United States'
-                or course['name'] != VENUES[target['venue']][0]):
+                or course['name'] != VENUES[target['venue']][0] or parent['date'] != target['local_date']):
             continue
+        if parent.get('abandoned'):
+            raise ValueError('us_meeting_abandoned')
         for summary in meeting['races']:
+            slot = re.match(r'Race ([1-9][0-9]*)\b', summary['name'])
             name = re.fullmatch(r'Race ([1-9][0-9]*) - (.+?) - Grade ([123])', summary['name'])
-            if not name or race_key(re.sub(r' Stakes$', ' S', name[2], flags=re.I)) != race_key(target['race_name']):
-                continue
-            matches.append((parent, summary, name))
+            same_title = name and race_key(re.sub(r' Stakes$', ' S', name[2], flags=re.I)) == race_key(target['race_name'])
+            advertised_title = summary['name'][slot.end():].strip(' -') if slot else ''
+            if expected and slot and slot[1] == expected and advertised_title and not same_title:
+                raise ValueError('us_sl_result_identity_mismatch')
+            if same_title:
+                if expected and name[1] != expected:
+                    other_occurrence = True
+                else:
+                    matches.append((parent, summary, name))
     if not matches:
+        if other_occurrence:
+            raise ValueError('us_sl_result_identity_mismatch')
         raise ValueError('not_published')
     if len(matches) != 1:
         raise ValueError('us_sl_result_identity_ambiguous')
@@ -135,7 +148,7 @@ def chart_from_final_summary(target, raw):
             or type(race_id) is not int or race_id <= 0
             or (target.get('source_race_id') and str(number) != str(target['source_race_id']))):
         raise ValueError('us_sl_result_identity_mismatch')
-    if summary['race_stage'] != 'WEIGHEDIN' or summary.get('hidden') or parent.get('abandoned'):
+    if summary['race_stage'] != 'WEIGHEDIN' or summary.get('hidden'):
         raise ValueError('not_published')
     day = date.fromisoformat(target['local_date'])
     url = ('https://www1.drf.com/displayChart.do?filepath=/download/simulcastweekly/charts/'
@@ -183,7 +196,7 @@ def archived_program_entries(identity, *, urls, read):
     return matches[0]
 
 
-def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None, resolve_single_target=None):
+def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None, resolve_single_target=None, bound_race_number=None):
     if not isinstance(start, date) or not isinstance(end, date) or not start <= end or (end-start).days > 366:
         raise ValueError('us_date_window')
     program_sources = program_sources or {}
@@ -222,9 +235,13 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                     errors.append(dict(candidate_key=row['candidate_key'], race_name=row['race_name'],
                         local_date=row['local_date'], reason='us_calendar_source_conflict'))
     if resolve_single_target:
-        conflict_rows = [row for conflict in catalogue_conflicts for row in conflict['evidence']]
+        conflict_rows = [row for conflict in catalogue_conflicts if conflict['reason'] == 'source_conflict' for row in conflict['evidence']]
         current_key = resolve_single_target(targets, conflict_rows)
         if current_key:
+            if target_keys and len(target_keys) == 1:
+                old_key = next(iter(target_keys))
+                if old_key in programme_sources and current_key != old_key:
+                    programme_sources = {**programme_sources, current_key: programme_sources[old_key]}
             target_keys = {current_key}
     if target_keys is not None:
         targets = [t for t in targets if t['candidate_key'] in target_keys]
@@ -245,7 +262,7 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 if str(exc) != 'not_published':
                     raise
                 identity, day_doc = read_parse(SL_INDEX + target['local_date'],
-                    lambda raw: chart_from_final_summary(target, raw))
+                    lambda raw: chart_from_final_summary(target, raw, bound_race_number=bound_race_number))
                 identity_doc = day_doc
             if identity['url'] in used:
                 raise ValueError('us_chart_reused_for_multiple_targets')
