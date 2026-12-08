@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import datetime, timezone, date, time
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 import re
 import unicodedata
 import logging
@@ -107,7 +107,23 @@ def source_context(obj):
     from .race_field_normalization import _distance_syntax_text
     raw = _distance_syntax_text(unicodedata.normalize('NFKC', str(value(obj, 'distance_text') or '')).strip())
     profile = catalog_profile if re.fullmatch(r'\d+(?:\.\d+)?\s*m', raw, re.I) else ''
+    unit_unverified = refs.get('unverified_distance_value') == str(value(obj, 'distance_text'))
+    if unit_unverified:
+        profile = ''
     distance_unit = units.get('distance_text', '') if isinstance(units.get('distance_text'), str) else ''
+    if not distance_unit and value(obj, 'country_region') == 'united_kingdom':
+        uk = refs.get('uk_race_metadata')
+        if isinstance(uk, dict):
+            race_id = uk.get('external_race_id')
+            target = refs.get('uk_target_v1')
+            if (isinstance(target, dict) and isinstance(race_id, str) and re.fullmatch(r'rac_\d+', race_id)
+                    and target.get('external_race_id') == race_id
+                    and uk.get('source_url') == f'https://api.theracingapi.com/v1/results/{race_id}'
+                    and uk.get('local_date') == str(value(obj, 'local_date'))
+                    and uk.get('distance_text') == value(obj, 'distance_text')
+                    and re.fullmatch(r'\d+m(?:\d+f)?\d+y', raw)
+                    and re.fullmatch(r'[a-f0-9]{64}', str(uk.get('source_sha256', '')))):
+                distance_unit = 'mile'
     france_basic = refs.get('france_basic_v1', {})
     if value(obj,'country_region')=='france' and isinstance(france_basic,dict) and france_basic.get('version')==1:
         basic_fields=france_basic.get('fields', {})
@@ -261,11 +277,93 @@ class PublicGradeCode(Func):
 def filter_public_grade(queryset, codes):
     return queryset.alias(credible_public_grade=PublicGradeCode()).filter(credible_public_grade__in=codes)
 
+def _edition_proof(obj, field):
+    refs = value(obj, 'source_refs', {}) or {}
+    evidence = refs.get('edition_fields_v1') if isinstance(refs, dict) else None
+    proof = evidence.get(field) if isinstance(evidence, dict) else None
+    if not isinstance(proof, dict) or not proof.get('value'):
+        return {}
+    if (proof.get('value') != value(obj, field) or proof.get('slug') != value(obj, 'slug')
+            or proof.get('date') != str(value(obj, 'local_date'))
+            or not re.fullmatch(r'[0-9a-f]{64}', str(proof.get('sha256', '')))):
+        return {}
+    source = proof.get('source')
+    if not isinstance(source, str) or not value(obj, 'slug') or not value(obj, 'local_date'):
+        return {}
+    region = value(obj, 'country_region')
+    day = str(value(obj, 'local_date'))
+    hosts = {
+        'japan': r'https://www\.jra\.go\.jp/datafile/seiseki/(?:replay/'+day[:4]+r'/\d+|g1/[a-z0-9]+/result/[a-z0-9]+)\.html',
+        'united_kingdom': r'https://www\.sportinglife\.com/racing/results/'+day+r'/[a-z0-9-]+/\d+/[a-z0-9-]+(?:#video-player)?',
+        'united_states': r'https://www\.equibase\.com/yearbook/Result\.cfm\?cy=USA&de=[A-Z]&rd='+day+r'&rn=\d+&tk=[A-Z0-9]+',
+        'france': r'https://www\.france-galop\.com/fr/course/detail/'+day[:4]+r'/[A-Z]/[A-Za-z0-9%=_-]+',
+    }
+    if (region == 'united_kingdom' and field == 'eligibility_text'
+            and source == f'https://media.britishhorseracing.com/bha/Publications/Pattern_Listed_Books/British_Flat_Pattern_Listed_{day[:4]}.pdf'):
+        catalogue = refs.get('uk_catalogue_v1') or {}
+        target = refs.get('uk_target_v1') or {}
+        if (proof.get('physical_page') and catalogue.get('physical_page') == proof['physical_page']
+                and catalogue.get('source_url') == source and catalogue.get('source_sha256') == proof['sha256']
+                and catalogue.get('name') and proof.get('catalogue_name') == catalogue['name']
+                and target.get('reviewed_date') == day):
+            return proof
+        return {}
+    if region == 'hong_kong':
+        def card_key(url):
+            if not isinstance(url, str) or not re.fullmatch(r'https://racing\.hkjc\.com/(?:en-us|zh-hk)/local/information/(?:archive/)?localresults\?[^#]+', url):
+                return None
+            query = [(k.lower(), v) for k, v in parse_qsl(urlsplit(url).query)]
+            values = dict(query)
+            if (len(query) != 3 or set(values) != {'racedate', 'racecourse', 'raceno'}
+                    or values['racedate'] != day.replace('-', '/') or values['racecourse'] not in ('ST', 'HV')
+                    or not re.fullmatch(r'[1-9]\d?', values['raceno'])):
+                return None
+            return values
+        key = card_key(source)
+        if not key or key != card_key(refs.get('result_url')):
+            return {}
+    elif not re.fullmatch(hosts.get(region, r'(?!)'), source):
+        return {}
+    if region == 'united_states' and field == 'eligibility_text':
+        original = proof.get('original')
+        if not isinstance(original, str) or not re.search(r'\b(?:year|years)[ -]+old|\byearlings?\b', original, re.I):
+            return {}
+        if proof['sha256'] in {refs.get(k) for k in ('inventory_artifact_sha256', 'raw_source_cache_sha256', 'source_cache_sha256') if refs.get(k) and refs.get('source_provider') in ('toba', 'tjcis')}:
+            return {}
+    return proof
+
+
+def event_eligibility_field(obj):
+    raw = value(obj, 'eligibility_text')
+    if value(obj, 'country_region') == 'united_kingdom':
+        proof = _edition_proof(obj, 'eligibility_text')
+        if proof.get('physical_page'):
+            entry = re.fullmatch(r'for (two|three) yrs old( and upwards)? (fillies(?: and mares)?|colts(?: and (?:fillies|geldings))?) only', str(proof.get('original', '')), re.I)
+            if entry:
+                age = {'two': 2, 'three': 3}[entry[1].lower()]
+                sex = {'fillies': '仅限雌马', 'fillies and mares': '仅限雌马', 'colts': '仅限未去势雄马',
+                       'colts and fillies': '仅限雄马和雌马（不含阉马）', 'colts and geldings': '仅限雄马和阉马'}[entry[3].lower()]
+                text = f'{age}岁' + ('及以上' if entry[2] else '') + ' · ' + sex
+                return display_field(raw, text, min_age=age, max_age=None if entry[2] else age, age_open_ended=bool(entry[2]))
+    if value(obj, 'country_region') == 'japan':
+        match = re.fullmatch(r'(\d{1,2})歳(?:牡・牝|牡馬・牝馬)', str(raw or '').strip())
+        if match and 1 <= int(match[1]) <= 30:
+            age = int(match[1])
+            return display_field(raw, f'{age}岁 · 仅限雄马和雌马（不含阉马）', min_age=age, max_age=age)
+    return parse_display_eligibility(raw)
+
+
 def event_fields(obj):
     ctx = source_context(obj)
     date_field, time_field = _time_fields(obj)
     grade_raw = value(obj, 'grade_text')
     surface_raw = value(obj, 'surface')
+    race_type = value(obj, 'race_type_text')
+    if not race_type and (value(obj, 'country_region') in {'france', 'united_states', 'united_kingdom'}
+                          or _edition_proof(obj, 'normalized_race_type')):
+        race_type = value(obj, 'normalized_race_type')
+    if race_type in ('', None, 'unknown') and surface_raw == 'jumps':
+        race_type = 'jumps'
     from .race_field_normalization import _display_text
     import re
     class_text = _display_text(grade_raw).upper()
@@ -280,19 +378,25 @@ def event_fields(obj):
                      if ctx['distance_unit_conflict'] else
                      parse_display_distance(value(obj, 'distance_text'), unit_hint=ctx['distance_unit'], context=ctx)),
         'surface': parse_display_surface(surface_raw),
-        'race_type': parse_display_race_type(value(obj,'race_type_text') or (value(obj,'normalized_race_type') if value(obj,'country_region') in {'france','united_states','united_kingdom'} else '') or ('jumps' if surface_raw == 'jumps' else '')),
+        'race_type': parse_display_race_type(race_type),
         'layout': parse_display_layout(value(obj,'course_layout_text')),
         'prize': (parse_display_money(value(obj,'prize_amount'), currency=value(obj,'prize_currency'), kind='total')
                   if value(obj,'prize_amount', None) is not None else parse_display_money(value(obj,'prize_text'))),
         'weather': display_field('',state='missing',reason='unsupported_missing_source'),
         'going': display_field(value(obj,'going_text'),state='unknown' if value(obj,'going_text') else 'missing',reason='going_profile_required' if value(obj,'going_text') else 'unsupported_missing_source'),
         'race_class': display_field(grade_raw, klass) if klass else display_field('', state='missing', reason='missing'),
-        'eligibility': parse_display_eligibility(value(obj, 'eligibility_text')),
+        'eligibility': event_eligibility_field(obj),
         'racecourse': display_field(value(obj, 'racecourse'), value(obj, 'racecourse'), state='preserved'),
         'date': date_field, 'time': time_field,
     }
     from .france_basic_fields import display_fields
     fields = display_fields(obj, fields)
+    entry_proof = _edition_proof(obj, 'eligibility_text')
+    if entry_proof.get('original') and fields['eligibility'].state == 'normalized':
+        fields['entry_rules_original'] = display_field(entry_proof['original'], entry_proof['original'])
+        if entry_proof.get('physical_page') and entry_proof['source'].startswith('https://media.britishhorseracing.com/'):
+            pdf_url = entry_proof['source'] + '#page=' + str(entry_proof['physical_page'])
+            fields['entry_rules_document'] = display_field(pdf_url, pdf_url)
     refs = value(obj, 'source_refs', {}) or {}
     metadata = refs.get('us_race_metadata', {}) if isinstance(refs, dict) else {}
     fields['race_time'] = parse_display_time(metadata.get('winning_time', '') if value(obj,'country_region')=='united_states' else '')
@@ -306,8 +410,21 @@ def event_fields(obj):
         fields['fractional_times']=display_field('', ' / '.join(v.text for v in splits)) if splits and all(v.state=='normalized' for v in splits) else display_field('',state='missing')
         going=str(metadata.get('going','')).strip().lower()
         labels={'firm':'快地','good':'好地','soft':'软地','yielding':'软地','heavy':'大烂地','fast':'快地','sloppy':'湿泥地','muddy':'泥泞地'}
-        raw_going = str(metadata.get('going_raw') or going)
+        raw_going = str(metadata.get('going_raw') or going).strip()
+        if not going and _edition_proof(obj, 'going_text'):
+            raw_going = str(value(obj, 'going_text')).strip()
+            going = re.sub(r'\s*\(sealed\)$', '', raw_going.lower())
+        labels['wet fast'] = '湿快地'
+        if going in labels and re.fullmatch(re.escape(going) + r'(?:\s*\(sealed\))?', raw_going, re.I):
+            fields['going_original'] = display_field(raw_going, raw_going, state='preserved')
+            raw_going = going + (' (Sealed)' if '(' in raw_going else '')
         if going:fields['going']=display_field(raw_going,labels[going]+'（'+raw_going+'）',state='normalized') if going in labels else display_field(raw_going,raw_going,state='preserved')
+    if value(obj, 'country_region') == 'hong_kong':
+        rail = value(obj, 'course_layout_text')
+        if _edition_proof(obj, 'course_layout_text') and re.fullmatch(r'[ABC](?:\+\d)?', rail):
+            fields['layout'] = display_field(rail, rail + '跑道')
+        if _edition_proof(obj, 'going_text'):
+            fields['going'] = display_field(value(obj, 'going_text'), value(obj, 'going_text'), state='preserved')
     if value(obj,'country_region')=='united_kingdom':
         uk=refs.get('uk_race_metadata',{})
         going=str(value(obj,'going_text','') or '').strip()

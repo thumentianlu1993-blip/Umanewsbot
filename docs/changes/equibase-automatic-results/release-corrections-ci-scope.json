@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "base_sha": "2dd44d67f6d70d5bcb3242341d516484309f1f58",
+  "base_sha": "8d67fed38ee3ef8bc091c60229a624cdc03d2671",
   "reason": "覆盖美国成绩单身份、名次解析与晚到主源补全、共享赛果身份校验和既有结果调度。",
   "domains": [
     "us_source_collection",
@@ -118,8 +118,8 @@
     {
       "path": "tools/test_impact/rules.json",
       "status": "modified",
-      "before_hash": "13bbc0ecd2e8b61322ae4daf473d0de485fd98033cf710f8c7b768dcddeacb0e",
-      "after_hash": "6cfad29a84079202c09c3e3d63823d228db1f85c297eef7a48f93ec260b430c6",
+      "before_hash": "3e2ab47d7ae5938bbb6bac0d5f5a31301c7d6918f44275d72b725ff151e1a9a4",
+      "after_hash": "e67f561366a3685f054931c6acece8afb70464dd6666adcee93aeaa223c38322",
       "before_mode": "100644",
       "after_mode": "100644"
     }

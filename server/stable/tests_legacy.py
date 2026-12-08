@@ -20161,8 +20161,8 @@ class PublicListNavigationTests(TestCase):
         profile = self._profile()
         token = self.token('horses', {'q': '春秋分', 'page': '1'})
         with patch('stable.views.PUBLIC_HORSE_RACE_RECORD_PAGE_SIZE', 1):
-            HorseRaceRecord.objects.create(horse_profile=profile, race_name='履历1', race_year=2026)
-            HorseRaceRecord.objects.create(horse_profile=profile, race_name='履历2', race_year=2025)
+            HorseRaceRecord.objects.create(horse_profile=profile, race_name='履历1', race_year=2026, race_region='japan')
+            HorseRaceRecord.objects.create(horse_profile=profile, race_name='履历2', race_year=2025, race_region='japan')
             response = self.client.get(profile.public_path, {'return_nav': token})
         text = response.content.decode()
         next_value = html.unescape(re.search(r'name="next" value="([^"]+)"', text).group(1))

@@ -77,7 +77,8 @@ from stable.services.terms import source_term_matches_text
 from stable.services.race_field_normalization import (
     RACE_FIELD_NORMALIZATION_VERSION,
     compute_input_sha256,
-    normalize_distance,
+    normalize_event_distance,
+    event_distance_unit_inputs,
     normalize_eligibility,
     normalize_surface_race_type_layout_going,
 )
@@ -6824,6 +6825,7 @@ def save_data_candidate(
 
 def _set_unlocked_event_fields(event: RaceEvent, payload: dict) -> list[str]:
     updated_fields: list[str] = []
+    old_distance = event.distance_text
     for field in BASIC_EVENT_FIELDS:
         if field not in payload or _locked(event, field) or _locked(event, RaceEventModule.BASIC):
             continue
@@ -6831,6 +6833,24 @@ def _set_unlocked_event_fields(event: RaceEvent, payload: dict) -> list[str]:
         if getattr(event, field, None) != value:
             setattr(event, field, value)
             updated_fields.append(field)
+    if 'distance_text' in updated_fields and ('source_refs' not in payload or _locked(event, 'source_refs')):
+        from .race_information_display import source_context
+        refs = event.source_refs if isinstance(event.source_refs, dict) else {}
+        units = refs.get('field_units', {})
+        inherited_hint = isinstance(units, dict) and 'distance_text' in units
+        inherited_catalog = source_context(event)['distance_profile']
+        if inherited_hint or inherited_catalog:
+            if _locked(event, 'source_refs'):
+                event.distance_text = old_distance
+                updated_fields.remove('distance_text')
+            else:
+                refs = dict(refs)
+                if inherited_hint:
+                    refs['field_units'] = {k: v for k, v in units.items() if k != 'distance_text'}
+                if inherited_catalog:
+                    refs['unverified_distance_value'] = str(event.distance_text)
+                event.source_refs = refs
+                updated_fields.append('source_refs')
     return updated_fields
 
 
@@ -7022,14 +7042,12 @@ def apply_race_event_normalization(event: RaceEvent) -> None:
 
     # --- Distance ---
     try:
-        distance_result = normalize_distance(
-            raw_value=event.distance_text,
-            official_metric_meters=None,
-        )
-        if distance_result.meters is not None:
-            event.distance_meters_normalized = float(distance_result.meters) if distance_result.meters is not None else None
+        distance_result = normalize_event_distance(event)
+        if distance_result.meters is not None or distance_result.status == 'unknown':
+            event.distance_meters_normalized = distance_result.meters
         event.distance_precision = distance_result.precision.value
         input_parts["distance_text"] = event.distance_text
+        input_parts.update(event_distance_unit_inputs(event))
     except Exception as exc:
         issues.append({"field": "distance", "error": str(exc)})
 
@@ -7103,6 +7121,7 @@ def apply_data_candidate(candidate: RaceEventDataCandidate, *, user: User | None
     summary: dict[str, Any] = {"module": module, "updated_fields": [], "created_count": 0}
     with transaction.atomic():
         if module == RaceEventModule.BASIC:
+            event = RaceEvent.objects.select_for_update().get(pk=event.pk)
             updated_fields = _set_unlocked_event_fields(event, payload)
             if updated_fields:
                 event.save(update_fields=[*updated_fields, "updated_at"])

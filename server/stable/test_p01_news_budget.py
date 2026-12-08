@@ -97,7 +97,7 @@ class ModelBudgetTests(TestCase):
 
 
 from concurrent.futures import ThreadPoolExecutor
-from django.db import close_old_connections
+from django.db import connections, close_old_connections
 from django.test import TransactionTestCase
 from threading import Barrier
 from copy import deepcopy
@@ -128,7 +128,7 @@ class BudgetConcurrencyTests(TransactionTestCase):
             except RequestDenied as exc:
                 return str(exc)
             finally:
-                close_old_connections()
+                connections.close_all()
         with ThreadPoolExecutor(max_workers=2) as pool:
             result = sorted(pool.map(worker, attempts))
         self.assertEqual(result, ["budget_exhausted_month", "reserved"])
@@ -253,7 +253,7 @@ class ContextBudgetTests(TransactionTestCase):
             except RequestDenied as exc:
                 return str(exc)
             finally:
-                close_old_connections()
+                connections.close_all()
         with patch('stable.services.news_model_gateway.reservation_amount', return_value=Decimal('0.015')):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = sorted(pool.map(worker, [self.attempt.pk, other.pk]))

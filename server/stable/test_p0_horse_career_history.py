@@ -753,6 +753,7 @@ class P0HorseCareerHistoryPageTests(TestCase):
                     "race_name": f"Ordinary Race {index + 1}",
                     "race_date": race_date.isoformat(),
                     "racecourse": "Belmont",
+                    "race_region": RacingRegion.UNITED_STATES,
                     "race_number": str(index + 1),
                     "distance_text": "1 mile",
                     "result_status": HorseRaceResultStatus.UNPLACED,
