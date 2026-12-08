@@ -1260,7 +1260,7 @@ class FullCohortPromotionBatchContracts(TestCase):
                 "runtime authorization must use the frozen membership allowlist",
             )
             self.assertEqual(running.action, "applied")
-            finished = self.service.apply_registry_lifecycle_decision(
+            awaiting = self.service.apply_registry_lifecycle_decision(
                 event_id=event.id, expected_generation=1,
                 now=event.race_datetime + timedelta(minutes=30),
                 expected_registry_root_sha256=manifest.raw_sha256,
@@ -1269,9 +1269,14 @@ class FullCohortPromotionBatchContracts(TestCase):
                 expected_registry_activation_id=activation_id,
                 expected_runtime_enabled=True, expected_runtime_mode="enforce",
             )
-            self.assertEqual(finished.action, "applied")
+            # 当前合同：T+30 无赛果证据时继续等待；registry 验证及幂等激活仍须成立。
+            self.assertEqual(awaiting.action, "noop")
+            self.assertEqual(awaiting.reason_code, "awaiting_winner")
         event.refresh_from_db()
-        self.assertEqual(event.status, "finished")
+        self.assertEqual(event.status, "running")
+        self.assertIsNone(event.result_confirmed_at)
+        self.assertFalse(event.results.exists())
+        self.assertEqual(event.lifecycle_transitions.filter(record_kind="applied").count(), 1)
         verified = self.service.verify_registry_state(
             manifest, expected_state="active",
             expected_activation_id=activation_id,

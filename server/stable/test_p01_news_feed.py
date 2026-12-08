@@ -118,7 +118,7 @@ class FeedTests(TransactionTestCase):
     def test_snapshot_waits_for_publisher_commit_before_capturing_watermark(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event
-        from django.db import close_old_connections, transaction
+        from django.db import connections, close_old_connections, transaction
         entered, release = Event(), Event()
         article = NewsArticle.objects.create(source_site="jra", source_mode="official", source_article_id="late-commit",
             title_ja="原文", published_at=self.now, source_url="https://fixture.invalid/", workflow_status="published", published_to_web_at=self.now)
@@ -133,13 +133,13 @@ class FeedTests(TransactionTestCase):
                         raise AssertionError("test publisher release timeout")
                     return entry.pk
             finally:
-                close_old_connections()
+                connections.close_all()
         def snapshot():
             close_old_connections()
             try:
                 return news_feed.create_snapshot(now=self.now)
             finally:
-                close_old_connections()
+                connections.close_all()
         with self.settings(NEWS_QUALITY_INDEX_ENABLED=True), ThreadPoolExecutor(max_workers=2) as pool:
             publishing = pool.submit(publisher)
             self.assertTrue(entered.wait(2))

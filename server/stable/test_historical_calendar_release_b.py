@@ -258,24 +258,30 @@ class ReleaseBSchemaPreflightTests(TransactionTestCase):
             middle.full_clean()
 
     def test_b_only_event_shape_passes_forward_and_blocks_reverse_preflight(self):
-        RaceEvent._base_manager.bulk_create(
+        # 此测试固定在 0078 schema；必须使用该代模型，不能写入后续新增字段。
+        historical = MigrationExecutor(connection).loader.project_state(
+            [("stable", "0078_externalhorse_profile_snapshot")]
+        ).apps
+        HistoricalEvent = historical.get_model("stable", "RaceEvent")
+        series = historical.get_model("stable", "RaceSeries").objects.get(pk=self.series.pk)
+        HistoricalEvent._base_manager.bulk_create(
             [
-                RaceEvent(
+                HistoricalEvent(
                     **{
                         **_event_payload(
                             year=2024,
                             slug="release-b-public-year-a",
-                            series=self.series,
+                            series=series,
                         ),
                         "edition_year": 2024,
                     }
                 ),
-                RaceEvent(
+                HistoricalEvent(
                     **{
                         **_event_payload(
                             year=2024,
                             slug="release-b-public-year-b",
-                            series=self.series,
+                            series=series,
                         ),
                         "edition_year": 2025,
                     }

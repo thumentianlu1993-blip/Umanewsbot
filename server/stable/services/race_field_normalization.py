@@ -42,7 +42,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from django.db import models
@@ -856,6 +856,41 @@ def normalize_distance(
     )
 
 
+def event_distance_unit_inputs(event):
+    """这些来源单位与地区也参与赛事批处理清单的漂移检查。"""
+    refs = event.source_refs if isinstance(event.source_refs, dict) else {}
+    marker_matches = refs.get('unverified_distance_value') == str(event.distance_text)
+    if event.country_region not in {'united_states', 'united_kingdom'} and not marker_matches:
+        return {}
+    from .race_information_display import source_context
+    ctx = source_context(event)
+    return {'distance_region': event.country_region, 'distance_unit': ctx['distance_unit']}
+
+
+
+def normalize_event_distance(event):
+    """英美赛事的写入、回填和公开展示共用严格距离语法。"""
+    ctx = event_distance_unit_inputs(event)
+    raw = str(event.distance_text if event.distance_text is not None else '').strip()
+    if not ctx:
+        result = normalize_distance(raw)
+        if result.meters is None:
+            return result
+        meters = Decimal(str(result.meters)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+        return replace(result, meters=float(meters))
+    parsed = parse_display_distance(raw, unit_hint=ctx['distance_unit'], context=ctx)
+    if parsed.meters is None:
+        return DistanceNormalization(None, DistancePrecision.UNKNOWN, '', raw, raw, 'unknown',
+                                     _make_reason('unknown', parsed.reason_code), RACE_FIELD_NORMALIZATION_VERSION)
+    precision = (DistancePrecision.OFFICIAL_METRIC if parsed.source_unit in {'meter', 'kilometer'}
+                 else DistancePrecision.EXACT_CONVERSION)
+    if parsed.approximate:
+        precision = DistancePrecision.APPROXIMATE_CONVERSION
+    meters = parsed.meters.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+    return DistanceNormalization(float(meters), precision, parsed.source_unit, raw, raw, 'normalized',
+                                 _make_reason('normalized', REASON_CODE_NORMALIZED), RACE_FIELD_NORMALIZATION_VERSION)
+
+
 # ---------------------------------------------------------------------------
 # Surface / race-type / layout / going
 # ---------------------------------------------------------------------------
@@ -1244,7 +1279,7 @@ def normalize_context(
     )
 
 # 严格展示合同独立于 v1 写入合同；以下函数不查库，也不读取开关。
-from decimal import Decimal, localcontext
+from decimal import Decimal, localcontext, ROUND_HALF_UP
 from fractions import Fraction
 import json
 
@@ -1284,6 +1319,7 @@ def _display_text(raw):
 
 def _distance_syntax_text(text):
     """仅分离明确的场地标签和合法千分位；保留其他未消费内容以供拒绝。"""
+    text = re.sub(r'^障(?=\s*[0-9,]+メートル$)', '', text)
     prefix = re.match(r'^(ダート|芝|ダ)\s*', text)
     suffix = re.search(r'\s+(turf|dirt|synthetic)$', text, re.I)
     if prefix and suffix:
@@ -1341,6 +1377,37 @@ def _number_fraction(text):
     return sum((Fraction(bit) for bit in bits), Fraction(0))
 
 
+_DISTANCE_WORD_NUMBERS = {word: i for i, word in enumerate(
+    ('zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'))}
+_DISTANCE_DENOMINATORS = {'half': 2, 'fourth': 4, 'eighth': 8, 'sixteenth': 16}
+
+
+def _spelled_imperial_distance(text):
+    match = re.fullmatch(r'([a-z]+)(?: and ([a-z]+) ([a-z]+))? (miles?|furlongs?)', text.lower())
+    if not match or match[1] not in _DISTANCE_WORD_NUMBERS:
+        return text
+    amount = str(_DISTANCE_WORD_NUMBERS[match[1]])
+    if match[2]:
+        numerator = _DISTANCE_WORD_NUMBERS.get(match[2], 0)
+        denominator = _DISTANCE_DENOMINATORS.get(match[3].removesuffix('s'), 0)
+        if not 0 < numerator < denominator:
+            return text
+        amount += f' {numerator}/{denominator}'
+    return amount + ' ' + match[4]
+
+
+_APPROX_PREFIX = r'(?:约|約|about\s+|approximately\s+|abt\.?\s+|approx\.?\s*)'
+
+
+def _distance_numeric_syntax(raw):
+    # NFKC 把 1½ 变成 11/2，不能把它当十一分之二或5.5；先在原串中展开。
+    original = str(raw if raw is not None else '')
+    fractions = {'½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8'}
+    for symbol, value in fractions.items():
+        original = re.sub(rf'(?<=\d){symbol}', ' ' + value, original).replace(symbol, value)
+    return _distance_syntax_text(_display_text(original).replace('⁄', '/'))
+
+
 def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, context=None):
     """m/裸数字只有显式来源单位证据才能解析；不按地区、数字大小猜。"""
     ctx = {**(context or {}), 'unit_hint': unit_hint, 'official_metric': official_metric_meters}
@@ -1349,14 +1416,10 @@ def parse_display_distance(raw, *, unit_hint='', official_metric_meters=None, co
         return _missing(raw, ctx)
     if len(text) > 512:
         return _unresolved(raw, 'input_too_long', context=ctx)
-    # NFKC 把 1½ 变成 11/2，不能把它当十一分之二或5.5；先在原串中展开。
-    original = str(raw)
-    fractions = {'½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8'}
-    for symbol, value in fractions.items():
-        original = re.sub(rf'(?<=\d){symbol}', ' ' + value, original).replace(symbol, value)
-    text = _distance_syntax_text(_display_text(original).replace('⁄', '/'))
-    approximate = bool(re.match(r'^(?:约|約|about\s+|abt\.?\s+|approx\.?\s*)', text, re.I))
-    text = re.sub(r'^(?:约|約|about\s+|abt\.?\s+|approx\.?\s*)', '', text, flags=re.I).strip()
+    text = _distance_numeric_syntax(raw)
+    approximate = bool(re.match(_APPROX_PREFIX, text, re.I))
+    text = re.sub('^' + _APPROX_PREFIX, '', text, count=1, flags=re.I).strip()
+    text = _spelled_imperial_distance(text)
     annotation = re.search(r'\(约(\d+)米\)$', text)
     rounded_annotation = int(annotation.group(1)) if annotation else None
     if annotation:
@@ -1634,7 +1697,7 @@ def parse_display_odds(raw, *, odds_format=''):
 def parse_display_surface(raw):
     text = _display_text(raw).lower()
     labels = {'turf': '草地', '芝': '草地', '草地': '草地', 'dirt': '泥地', 'ダート': '泥地', '泥地': '泥地',
-              'synthetic': '复合赛道', '复合赛道': '复合赛道'}
+              'synthetic': '复合赛道', 'aw': '复合赛道', '复合赛道': '复合赛道'}
     if not text:
         return _missing(raw)
     return display_field(raw, labels[text]) if text in labels else _unresolved(raw, 'surface_context_unknown')

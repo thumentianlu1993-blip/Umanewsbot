@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 from django.template.loader import render_to_string
-from django.template import engines
 from django.test import override_settings
 from stable.services.race_field_normalization import DisplayField
 
@@ -29,7 +28,8 @@ def fixture_bytes(name):
 def approved_cases():
     # Original C020 bytes remain pinned; derived bytes are fixed by the execution manifest.
     fixture_bytes('golden.json')
-    return json.loads((FIXTURES.parent / 'public_probe_template_v6/golden-derived.json').read_bytes())
+    from .versioned import approved_version
+    return approved_version(7)
 
 
 def typed_context(value, key=None):
@@ -60,26 +60,43 @@ def render_case(case, projection=None):
     if projection is not None:
         context['public_probe_projection'] = deepcopy(projection)
     name = 'race_detail' if case['page_type'] == 'detail' else 'race_calendar'
+    from .versioned import version_of
+    if version_of(case) == 6:
+        return _frozen_render(case, context, FIXTURES.parent / 'public_probe_template_v6/envelope.json')
     with override_settings(RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=case['mode'] == 'strict_display_v1'):
         return render_to_string('stable/public/' + name + '.html', context).encode('utf-8')
 
 
-def render_approved_original(case):
-    """真实 Django 渲染独立旧 source；与新模板无 projection 全字节比较。"""
+def _frozen_render(case, context, envelope_path):
+    """真实 Django 渲染固定历史程序；所有 include/base 均来自同一版本包。"""
+    envelope = json.loads(envelope_path.read_bytes())
+    programs = {}
+    for item in envelope['template_programs']:
+        source = ''.join(token['source'] for token in item['tokens'])
+        if hashlib.sha256(source.encode()).hexdigest() != item['source']['sha256']:
+            raise AssertionError('frozen source changed')
+        programs[item['template'].removeprefix('server/stable/templates/')] = source
+    from .settings import TEMPLATE_TEST_SETTINGS
+    config = deepcopy(TEMPLATE_TEST_SETTINGS['TEMPLATES'])
+    config[0]['OPTIONS']['loaders'] = [('django.template.loaders.locmem.Loader', programs)]
     name = 'race_detail' if case['page_type'] == 'detail' else 'race_calendar'
-    path = 'server/stable/templates/stable/public/' + name + '.html'
-    envelope = json.loads(fixture_bytes('envelope.json'))
-    program = next(item for item in envelope['template_programs'] if item['template'] == path)
-    source = ''.join(token['source'] for token in program['tokens'])
-    if hashlib.sha256(source.encode('utf-8')).hexdigest() != program['source']['sha256']:
-        raise AssertionError('approved original program bytes changed')
+    with override_settings(TEMPLATES=config,
+                           RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=case['mode'] == 'strict_display_v1'):
+        return render_to_string('stable/public/' + name + '.html', context).encode('utf-8')
+
+
+def render_approved_original(case):
+    """独立固定模板与待测渲染逐字节比较，旧版/当前版各用自己的原件。"""
+    from .versioned import version_of
     context = typed_context(deepcopy(case['template_context']))
     context.update(context.pop('shared'))
-    with override_settings(RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=case['mode'] == 'strict_display_v1'):
-        return engines['django'].from_string(source).render(context).encode('utf-8')
+    version = 'public_probe_template_v1' if version_of(case) == 6 else 'public_probe_template_v7'
+    return _frozen_render(case, context, FIXTURES.parent / version / 'envelope.json')
 
 
 def adapter_inputs(document, case):
+    from .versioned import contracts, version_of
+    envelope, schema = contracts(version_of(case))
     private = document['private_inputs'][case['case_id']]
     evidence = {}
     for table, refs in [('origins', 'origin_document_refs'),
@@ -95,8 +112,8 @@ def adapter_inputs(document, case):
         'expected': deepcopy(case['expected']),
         'anchor': deepcopy(case['anchor']),
         'now': '2026-10-04T00:02:02Z',
-        'envelope_contract': (FIXTURES.parent / 'public_probe_template_v6/envelope.json').read_bytes(),
-        'schema_contract': (FIXTURES.parent / 'public_probe_template_v6/contract.json').read_bytes(),
+        'envelope_contract': envelope,
+        'schema_contract': schema,
         'evidence_documents': json.dumps(evidence, ensure_ascii=False, sort_keys=True,
                                           separators=(',', ':'), allow_nan=False).encode('utf-8'),
     }
