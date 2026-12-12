@@ -201,20 +201,42 @@ class UKDiscoveryRecoveryTests(TestCase):
 
 def cheltenham_case(route, now):
     from copy import deepcopy
-    from pathlib import Path
     from stable.services.uk_race_source import source_observation
     from stable.services.uk_sources import parse_card
 
-    fixture = Path(__file__).parent / 'fixtures/uk/cheltenham_20261211_1425.json'
-    data = json.loads(fixture.read_text())
-    prior = deepcopy(data['card'])
+    identity = {
+        'race_id': 'rac_32306288794',
+        'date': '2026-12-11',
+        'region': 'GB',
+        'course': 'Cheltenham',
+        'off_dt': '2026-12-11T14:25:00+00:00',
+        'race_name': 'Angry Birds Movie 3 Coming Soon Handicap Steeple Chase (Premier Handicap) (Registered As The George Stevens) (GBB Race)',
+    }
+    card = dict(identity, race_status='result', is_abandoned=False, field_size='6', runners=[
+        dict(horse_id='hrs_18687144', horse="L'homme Presse", number='1'),
+        dict(horse_id='hrs_21327712', horse='Gerri Colombe', number='2'),
+        dict(horse_id='hrs_17474499', horse='Favori de Champdou', number='NR'),
+        dict(horse_id='hrs_23033395', horse='The Changing Man', number='4'),
+        dict(horse_id='hrs_22567573', horse='Monbeg Genius', number='5'),
+        dict(horse_id='hrs_27206879', horse='King Turgeon', number='6'),
+        dict(horse_id='hrs_29379490', horse="In d'Or", number='7'),
+    ])
+    result = dict(identity, non_runners='Favori De Champdou', runners=[
+        dict(horse_id='hrs_29379490', horse="In d'Or (FR)", number='7', position='1'),
+        dict(horse_id='hrs_22567573', horse='Monbeg Genius (IRE)', number='5', position='2'),
+        dict(horse_id='hrs_18687144', horse="L'Homme Presse (FR)", number='1', position='3'),
+        dict(horse_id='hrs_21327712', horse='Gerri Colombe (FR)', number='2', position='4'),
+        dict(horse_id='hrs_27206879', horse='King Turgeon (FR)', number='6', position='5'),
+        dict(horse_id='hrs_23033395', horse='The Changing Man (IRE)', number='4', position='PU'),
+    ])
+    prior = deepcopy(card)
     prior.update(race_status='declared', field_size='7')
     next(r for r in prior['runners'] if r['number'] == 'NR')['number'] = '3'
     url = api_url('cards', day=prior['date'])
     document = dict(url=url, sha256='a' * 64, fetched_at='2026-12-09T11:41:02+00:00')
     declared = source_observation(dict(parse_card(prior), primary_source_url=url,
         source_documents=[document]), route=route, now=now)
-    return data['card'], data['result'], declared
+    return card, result, declared
 
 
 class UKRetainedResultTests(TestCase):
