@@ -1,0 +1,97 @@
+{
+  "result": {
+    "race_id": "rac_32306288794",
+    "date": "2026-12-11",
+    "region": "GB",
+    "course": "Cheltenham",
+    "off_dt": "2026-12-11T14:25:00+00:00",
+    "race_name": "Angry Birds Movie 3 Coming Soon Handicap Steeple Chase (Premier Handicap) (Registered As The George Stevens) (GBB Race)",
+    "non_runners": "Favori De Champdou",
+    "runners": [
+      {
+        "horse_id": "hrs_29379490",
+        "horse": "In d'Or (FR)",
+        "number": "7",
+        "position": "1"
+      },
+      {
+        "horse_id": "hrs_22567573",
+        "horse": "Monbeg Genius (IRE)",
+        "number": "5",
+        "position": "2"
+      },
+      {
+        "horse_id": "hrs_18687144",
+        "horse": "L'Homme Presse (FR)",
+        "number": "1",
+        "position": "3"
+      },
+      {
+        "horse_id": "hrs_21327712",
+        "horse": "Gerri Colombe (FR)",
+        "number": "2",
+        "position": "4"
+      },
+      {
+        "horse_id": "hrs_27206879",
+        "horse": "King Turgeon (FR)",
+        "number": "6",
+        "position": "5"
+      },
+      {
+        "horse_id": "hrs_23033395",
+        "horse": "The Changing Man (IRE)",
+        "number": "4",
+        "position": "PU"
+      }
+    ]
+  },
+  "card": {
+    "race_id": "rac_32306288794",
+    "date": "2026-12-11",
+    "region": "GB",
+    "course": "Cheltenham",
+    "off_dt": "2026-12-11T14:25:00+00:00",
+    "race_name": "Angry Birds Movie 3 Coming Soon Handicap Steeple Chase (Premier Handicap) (Registered As The George Stevens) (GBB Race)",
+    "race_status": "result",
+    "is_abandoned": false,
+    "field_size": "6",
+    "runners": [
+      {
+        "horse_id": "hrs_18687144",
+        "horse": "L'homme Presse",
+        "number": "1"
+      },
+      {
+        "horse_id": "hrs_21327712",
+        "horse": "Gerri Colombe",
+        "number": "2"
+      },
+      {
+        "horse_id": "hrs_17474499",
+        "horse": "Favori de Champdou",
+        "number": "NR"
+      },
+      {
+        "horse_id": "hrs_23033395",
+        "horse": "The Changing Man",
+        "number": "4"
+      },
+      {
+        "horse_id": "hrs_22567573",
+        "horse": "Monbeg Genius",
+        "number": "5"
+      },
+      {
+        "horse_id": "hrs_27206879",
+        "horse": "King Turgeon",
+        "number": "6"
+      },
+      {
+        "horse_id": "hrs_29379490",
+        "horse": "In d'Or",
+        "number": "7"
+      }
+    ]
+  }
+}

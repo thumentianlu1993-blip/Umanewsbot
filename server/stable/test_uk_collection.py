@@ -197,3 +197,95 @@ class UKDiscoveryRecoveryTests(TestCase):
                         return c if '/rac_123/' in url else {'racecards':[c],'total':1}
                     value=fetch_payload(event=e,route=route(),now=NOW,fetcher=fetch)
                     self.assertEqual(value['external_race_id'],'rac_123')
+
+
+def cheltenham_case(route, now):
+    from copy import deepcopy
+    from pathlib import Path
+    from stable.services.uk_race_source import source_observation
+    from stable.services.uk_sources import parse_card
+
+    fixture = Path(__file__).parent / 'fixtures/uk/cheltenham_20261211_1425.json'
+    data = json.loads(fixture.read_text())
+    prior = deepcopy(data['card'])
+    prior.update(race_status='declared', field_size='7')
+    next(r for r in prior['runners'] if r['number'] == 'NR')['number'] = '3'
+    url = api_url('cards', day=prior['date'])
+    document = dict(url=url, sha256='a' * 64, fetched_at='2026-12-09T11:41:02+00:00')
+    declared = source_observation(dict(parse_card(prior), primary_source_url=url,
+        source_documents=[document]), route=route, now=now)
+    return data['card'], data['result'], declared
+
+
+class UKRetainedResultTests(TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 11, 15, tzinfo=timezone.utc)
+        self.route = route()
+        self.route.venue_aliases = {'cheltenham': ['Cheltenham']}
+        self.card, self.result, self.old = cheltenham_case(self.route, self.now)
+        self.event = event()
+        self.event.local_date = self.now.date()
+        self.event.racecourse = 'Cheltenham'
+        self.race_id = self.card['race_id']
+        source = SimpleNamespace(external_race_id=self.race_id, identity_fields={'multisource_v2': self.old})
+        self.event.source_identities = SimpleNamespace(filter=lambda **kw: SimpleNamespace(first=lambda: source))
+        self.calls = []
+
+    def fetch(self, url, **kwargs):
+        self.calls.append(url)
+        if url == api_url('card', race_id=self.race_id):
+            return self.card
+        if url == api_url('result', race_id=self.race_id):
+            return self.result
+        raise ValueError('jra_http_403')
+
+    def collect(self):
+        from stable.services.uk_race_source import fetch_observation
+        return fetch_observation(event=self.event, route=self.route, now=self.now, fetcher=self.fetch)
+
+    def test_official_result_with_retained_declaration(self):
+        from stable.services.uk_race_source import validate_final_roster
+
+        value = self.collect()
+        self.assertTrue(validate_final_roster(value))
+        self.assertTrue(value['roster_complete'])
+        self.assertEqual(value['result_phase'], 'official')
+        rows = [(r['number'], r['reported_finish_position'], r['status']) for r in value['roster']]
+        self.assertEqual(rows, [('7', 1, 'finished'), ('5', 2, 'finished'), ('1', 3, 'finished'),
+            ('2', 4, 'finished'), ('6', 5, 'finished'), ('4', None, 'pulled_up'), ('3', None, 'non_runner')])
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(value['roster'][-1]['field_provenance']['number_source']['raw_sha256'], 'a' * 64)
+
+    def test_neighbour_and_unproven_number_require_supplement(self):
+        from copy import deepcopy
+
+        baseline = deepcopy(self.old)
+        for change in ('race_id', '13:50', 'wrong_horse', 'collision', 'unproven'):
+            with self.subTest(change=change):
+                self.old.update(deepcopy(baseline))
+                nr = next(r for r in self.old['roster'] if r['number'] == '3')
+                if change == 'race_id':
+                    self.old['external_race_id'] = 'rac_999'
+                elif change == '13:50':
+                    self.old['off_time'] = '2026-12-11T13:50:00+00:00'
+                elif change == 'wrong_horse':
+                    nr['horse_name'] = 'Another Horse'
+                elif change == 'collision':
+                    nr['number'] = '4'
+                else:
+                    self.old['roster_evidence']['sources'].clear()
+                with self.assertRaisesRegex(ValueError, 'jra_http_403'):
+                    self.collect()
+                self.assertTrue(self.calls[-1].startswith('https://www.sportinglife.com/'))
+
+    def test_adjacent_result_cannot_be_published_against_bound_card(self):
+        self.result.update(race_id='rac_999', off_dt='2026-12-11T13:50:00+00:00')
+        with self.assertRaisesRegex(ValueError, 'uk_card_result_identity'):
+            self.collect()
+        self.assertEqual(len(self.calls), 2)
+
+    def test_missing_starter_stays_provisional_with_verified_nonrunner(self):
+        self.result['runners'].pop()
+        value = self.collect()
+        self.assertFalse(value['roster_complete'])
+        self.assertEqual(value['result_phase'], 'provisional')
