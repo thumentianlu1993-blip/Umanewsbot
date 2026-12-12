@@ -42,6 +42,34 @@ def _structured_distance_text(soup: BeautifulSoup) -> str:
     return ""
 
 
+def _jra_roster_table(header, *, in_detached_container, caption_text):
+    table = header.find_parent("table")
+    if table is not None:
+        caption = header.find_parent("caption")
+        return table if caption is not None and caption.parent is table else None
+    if not in_detached_container:
+        return None
+    tables = [
+        candidate for candidate in header.parent.find_all("table", recursive=False)
+        if _text(candidate.find("caption", recursive=False)) == caption_text
+    ]
+    return tables[0] if len(tables) == 1 else None
+
+
+def jra_card_table(header):
+    return _jra_roster_table(
+        header, in_detached_container=header.parent.get("id") == "syutsuba",
+        caption_text="出馬表",
+    )
+
+
+def jra_result_table(header, race_number):
+    return _jra_roster_table(
+        header, in_detached_container="race_result_unit" in header.parent.get("class", []),
+        caption_text=f"レース結果 {race_number}レース",
+    )
+
+
 def _parse_barrier(cell) -> str:
     if cell is None:
         return ""
