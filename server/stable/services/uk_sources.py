@@ -145,12 +145,7 @@ def parse_result(raw,*,card,allow_partial=False):
             row['status']=NON_FINISHERS[position]
         else:raise ValueError('uk_finish_status')
         odds=text(runner,'sp_dec')
-        finish_time = text(runner, 'time')
-        margin = text(runner, 'btn')
-        if re.fullmatch(r'\.[0-9]+', margin):
-            margin = '0' + margin
-        row.update(raw_status=position, finish_time='' if finish_time == '-' else finish_time,
-                   margin='' if margin == '-' else margin)
+        row.update(raw_status=position,finish_time=text(runner,'time'),margin=text(runner,'btn'))
         row['field_provenance'].update(win_odds=decimal_text(odds) if odds else '',odds_source='TRA SP',
             odds_format='decimal',odds_fractional=text(runner,'sp'),margin_basis='behind_previous',
             margin_unit='length',margin_behind_winner=text(runner,'ovr_btn'),time_source='TRA',

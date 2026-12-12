@@ -262,3 +262,26 @@ class UKWorkflowTests(TestCase):
             self.publish()
             self.assertEqual(self.event.results.count(), 7)
             self.assertEqual(list(self.event.revisions.order_by('pk').values_list('pk', flat=True)), revision_ids)
+
+    def test_old_tra_result_replays_without_a_correction(self):
+        from stable.services.uk_sources import parse_result
+
+        # 旧版观测逐字存储 TRA 的 time / btn，包括占位符与省略前导零的小数。
+        self.result['runners'][0]['btn'] = '.75'
+        self.result['runners'][1].update(position='PU', time='-', btn='-')
+
+        def prior_parser(raw, **options):
+            value = parse_result(raw, **options)
+            rows = {r['horse_id']: r for r in raw['runners']}
+            for row in value['roster']:
+                original = rows[row['external_runner_id']]
+                row.update(finish_time=original['time'], margin=original['btn'])
+            return value
+
+        with patch('stable.services.uk_collection.parse_result', side_effect=prior_parser):
+            self.publish()
+        revisions = list(self.event.revisions.values_list('pk', flat=True))
+        self.publish()
+        self.assertEqual(list(self.event.revisions.values_list('pk', flat=True)), revisions)
+        self.assertEqual(self.event.results.get(horse_number='1').margin, '.75')
+        self.assertEqual(self.event.results.get(horse_number='2').finish_time, '-')
