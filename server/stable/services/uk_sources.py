@@ -102,7 +102,7 @@ def parse_card(raw):
     active=[r for r in rows if r['status']!='non_runner']
     size=text(raw,'field_size',required=True)
     if not size.isdigit() or int(size)!=len(active):raise ValueError('uk_field_size')
-    if len({r['number'] for r in active})!=len(active):raise ValueError('uk_duplicate_number')
+    if len({int(r['number']) for r in active})!=len(active):raise ValueError('uk_duplicate_number')
     prize=text(raw,'prize').replace('£','').replace(',','').strip()
     metadata=dict(distance_text=text(raw,'distance'),distance_furlongs=text(raw,'distance_f'),
         race_type=text(raw,'type'),grade_text=text(raw,'pattern'),going_text=text(raw,'going'),
@@ -145,7 +145,12 @@ def parse_result(raw,*,card,allow_partial=False):
             row['status']=NON_FINISHERS[position]
         else:raise ValueError('uk_finish_status')
         odds=text(runner,'sp_dec')
-        row.update(raw_status=position,finish_time=text(runner,'time'),margin=text(runner,'btn'))
+        finish_time = text(runner, 'time')
+        margin = text(runner, 'btn')
+        if re.fullmatch(r'\.[0-9]+', margin):
+            margin = '0' + margin
+        row.update(raw_status=position, finish_time='' if finish_time == '-' else finish_time,
+                   margin='' if margin == '-' else margin)
         row['field_provenance'].update(win_odds=decimal_text(odds) if odds else '',odds_source='TRA SP',
             odds_format='decimal',odds_fractional=text(runner,'sp'),margin_basis='behind_previous',
             margin_unit='length',margin_behind_winner=text(runner,'ovr_btn'),time_source='TRA',

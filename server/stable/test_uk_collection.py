@@ -222,12 +222,12 @@ def cheltenham_case(route, now):
         dict(horse_id='hrs_29379490', horse="In d'Or", number='7'),
     ])
     result = dict(identity, non_runners='Favori De Champdou', runners=[
-        dict(horse_id='hrs_29379490', horse="In d'Or (FR)", number='7', position='1'),
-        dict(horse_id='hrs_22567573', horse='Monbeg Genius (IRE)', number='5', position='2'),
+        dict(horse_id='hrs_29379490', horse="In d'Or (FR)", number='7', position='1', time='6:42.85', btn='0'),
+        dict(horse_id='hrs_22567573', horse='Monbeg Genius (IRE)', number='5', position='2', time='6:43.00', btn='.75'),
         dict(horse_id='hrs_18687144', horse="L'Homme Presse (FR)", number='1', position='3'),
         dict(horse_id='hrs_21327712', horse='Gerri Colombe (FR)', number='2', position='4'),
         dict(horse_id='hrs_27206879', horse='King Turgeon (FR)', number='6', position='5'),
-        dict(horse_id='hrs_23033395', horse='The Changing Man (IRE)', number='4', position='PU'),
+        dict(horse_id='hrs_23033395', horse='The Changing Man (IRE)', number='4', position='PU', time='-', btn='-'),
     ])
     prior = deepcopy(card)
     prior.update(race_status='declared', field_size='7')
@@ -334,4 +334,10 @@ class UKRetainedResultTests(TestCase):
         for document in (self.card, self.result):
             next(r for r in document['runners'] if r['number'] == '4')['number'] = '03'
         with self.assertRaisesRegex(ValueError, 'jra_http_403'):
+            self.collect()
+
+    def test_current_starters_cannot_share_a_numerically_equal_number(self):
+        for document in (self.card, self.result):
+            next(r for r in document['runners'] if r['number'] == '2')['number'] = '01'
+        with self.assertRaisesRegex(ValueError, 'uk_duplicate_number'):
             self.collect()

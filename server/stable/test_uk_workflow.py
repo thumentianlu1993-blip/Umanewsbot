@@ -247,7 +247,12 @@ class UKWorkflowTests(TestCase):
             positions = {}
             names = {}
             for row in html.select('#results tbody tr'):
-                position, number, name = [cell.get_text(strip=True) for cell in row.select('td')[:3]]
+                cells = [cell.get_text(strip=True) for cell in row.select('td')]
+                position, number, name = cells[:3]
+                if number == '5':
+                    self.assertEqual(cells[6:8], ['6分43.00秒', '0.75马身'])
+                if number in ('3', '4'):
+                    self.assertEqual(cells[6:8], ['—', '—'])
                 positions[number] = position
                 names[number] = name_key(name)
             self.assertEqual(positions, {'7':'1','5':'2','1':'3','2':'4','6':'5','4':'拉停','3':'未出赛'})
