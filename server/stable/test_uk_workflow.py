@@ -193,3 +193,95 @@ class UKWorkflowTests(TestCase):
             self.event.refresh_from_db();self.assertIsNone(self.event.race_datetime)
             self.assertEqual(str(self.event.local_start_time),'12:00:00')
             self.assertFalse(self.event.field_changes.filter(operation_mode='uk_result_time').exists())
+
+    def test_cheltenham_result_reaches_public_page_and_replays(self):
+        from copy import deepcopy
+        from bs4 import BeautifulSoup
+        from stable.services.uk_collection import api_url
+        from stable.services.uk_sources import name_key
+        from stable.test_uk_collection import cheltenham_case
+
+        observed = datetime(2026, 12, 11, 15, tzinfo=timezone.utc)
+        policy_data = deepcopy(self.policy.payload)
+        policy_data['routes'][0]['venue_aliases'] = {'cheltenham': ['Cheltenham']}
+        self.policy = parse_multisource_policy(policy_data, now=observed)
+        self.route = self.policy.routes[0]
+        self.card, self.result, old = cheltenham_case(self.route, observed)
+        race_id = self.card['race_id']
+        self.event.slug = 'uk-60948-2026'
+        self.event.racecourse = 'Cheltenham'
+        self.event.local_date = observed.date()
+        self.event.race_datetime = datetime.fromisoformat(self.card['off_dt'])
+        self.event.original_name = 'Turners George Stevens H’Cap Chase'
+        self.event.status = 'running'
+        self.event.source_refs = {'uk_target_v1': {'external_race_id': race_id}}
+        self.event.save()
+        self.source.external_race_id = race_id
+        self.source.identity_fields = {'multisource_v2': old}
+        self.source.registry_digest = self.route.digest
+        self.source.canonical_url = old['canonical_url']
+        self.source.save()
+        for row in old['roster']:
+            runner_id = row['external_runner_id']
+            models.RaceEventRunner.objects.create(
+                event=self.event, external_runner_id=runner_id, sort_order=int(row['number']),
+                horse_number=row['number'], horse_name=row['horse_name'],
+                running_status='scratched' if row['number'] == '3' else 'declared',
+                source_refs={'the_racing_api': runner_id},
+            )
+        urls = {api_url('card', race_id=race_id): self.card, api_url('result', race_id=race_id): self.result}
+        self.fetch = lambda url, **kw: json.dumps(urls[url])
+        with patch(__name__ + '.NOW', observed), patch('django.utils.timezone.now', return_value=observed), \
+                patch('stable.services.race_data_source_adapters.load_multisource_policy', return_value=self.policy):
+            self.publish()
+            self.event.refresh_from_db()
+            self.assertEqual(self.event.status, 'finished')
+            self.assertIsNotNone(self.event.result_confirmed_at)
+            rows = self.event.results.all()
+            self.assertEqual(rows.exclude(running_status='non_runner').count(), 6)
+            self.assertEqual(rows.get(horse_number='3').running_status, 'non_runner')
+            self.assertEqual(rows.get(horse_number='4').running_status, 'pulled_up')
+            response = self.client.get('/races/2026/uk-60948-2026/')
+            self.assertEqual(response.status_code, 200)
+            html = BeautifulSoup(response.content, 'html.parser')
+            positions = {}
+            names = {}
+            for row in html.select('#results tbody tr'):
+                cells = [cell.get_text(strip=True) for cell in row.select('td')]
+                position, number, name = cells[:3]
+                if number == '5':
+                    self.assertEqual(cells[6:8], ['6分43.00秒', '0.75马身'])
+                if number in ('3', '4'):
+                    self.assertEqual(cells[6:8], ['—', '—'])
+                positions[number] = position
+                names[number] = name_key(name)
+            self.assertEqual(positions, {'7':'1','5':'2','1':'3','2':'4','6':'5','4':'拉停','3':'未出赛'})
+            self.assertEqual(names, {r['number']: name_key(r['horse_name']) for r in old['roster']})
+            self.assertNotContains(response, '赛期已过，资料待补')
+            revision_ids = list(self.event.revisions.order_by('pk').values_list('pk', flat=True))
+            self.publish()
+            self.assertEqual(self.event.results.count(), 7)
+            self.assertEqual(list(self.event.revisions.order_by('pk').values_list('pk', flat=True)), revision_ids)
+
+    def test_old_tra_result_replays_without_a_correction(self):
+        from stable.services.uk_sources import parse_result
+
+        # 旧版观测逐字存储 TRA 的 time / btn，包括占位符与省略前导零的小数。
+        self.result['runners'][0]['btn'] = '.75'
+        self.result['runners'][1].update(position='PU', time='-', btn='-')
+
+        def prior_parser(raw, **options):
+            value = parse_result(raw, **options)
+            rows = {r['horse_id']: r for r in raw['runners']}
+            for row in value['roster']:
+                original = rows[row['external_runner_id']]
+                row.update(finish_time=original['time'], margin=original['btn'])
+            return value
+
+        with patch('stable.services.uk_collection.parse_result', side_effect=prior_parser):
+            self.publish()
+        revisions = list(self.event.revisions.values_list('pk', flat=True))
+        self.publish()
+        self.assertEqual(list(self.event.revisions.values_list('pk', flat=True)), revisions)
+        self.assertEqual(self.event.results.get(horse_number='1').margin, '.75')
+        self.assertEqual(self.event.results.get(horse_number='2').finish_time, '-')

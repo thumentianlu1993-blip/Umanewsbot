@@ -102,7 +102,7 @@ def parse_card(raw):
     active=[r for r in rows if r['status']!='non_runner']
     size=text(raw,'field_size',required=True)
     if not size.isdigit() or int(size)!=len(active):raise ValueError('uk_field_size')
-    if len({r['number'] for r in active})!=len(active):raise ValueError('uk_duplicate_number')
+    if len({int(r['number']) for r in active})!=len(active):raise ValueError('uk_duplicate_number')
     prize=text(raw,'prize').replace('£','').replace(',','').strip()
     metadata=dict(distance_text=text(raw,'distance'),distance_furlongs=text(raw,'distance_f'),
         race_type=text(raw,'type'),grade_text=text(raw,'pattern'),going_text=text(raw,'going'),

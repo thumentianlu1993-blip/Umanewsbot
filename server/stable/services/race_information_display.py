@@ -484,6 +484,8 @@ def _position(row, *, horse_record=False):
 def _result_time(row, raw):
     from .france_sources import geny_key
     refs = value(row, 'source_refs', {}) or {}
+    if refs.get('uk_paid_v1') and raw == '-':
+        return parse_display_time('')
     hint = ''
     if isinstance(refs, dict):
         try:
@@ -496,11 +498,18 @@ def _result_time(row, raw):
 
 def row_fields(row, *, horse_record=False):
     ctx = source_context(row)
+    refs = value(row, 'source_refs', {}) or {}
+    margin = value(row, 'margin')
+    if refs.get('uk_paid_v1') and isinstance(margin, str):
+        if margin == '-':
+            margin = ''
+        elif re.fullmatch(r'\.[0-9]+', margin):
+            margin = '0' + margin
     status = value(row, 'running_status') or value(row, 'result_status')
     fields = {
         'weight': parse_display_weight(value(row, 'carried_weight'), unit_hint=ctx['weight_unit']),
         'finish_time': _result_time(row, value(row, 'public_finish_time') if hasattr(row, 'public_finish_time') or isinstance(row, dict) and 'public_finish_time' in row else value(row, 'finish_time')),
-        'margin': parse_display_margin(value(row, 'margin'), unit_hint=ctx['margin_unit']),
+        'margin': parse_display_margin(margin, unit_hint=ctx['margin_unit']),
         'horse_number': parse_display_number(value(row, 'horse_number')),
         'barrier': parse_display_number(value(row, 'barrier')),
         'popularity': parse_display_number(value(row, 'popularity'), popularity=True),
@@ -512,7 +521,6 @@ def row_fields(row, *, horse_record=False):
     selection = value(row, 'public_nar_selection_status')
     if selection in {'选定', '候补'}:
         fields['status'] = display_field(selection, selection)
-    refs=value(row,'source_refs',{}) or {}
     if refs.get('uk_paid_v1') and status in {'non_runner','scratched','withdrawn'}:
         fields['odds']=display_field('',state='missing',reason='withdrawn_quote')
     if refs.get('uk_paid_v1') and fields['odds'].state=='normalized' and refs.get('odds_source'):
