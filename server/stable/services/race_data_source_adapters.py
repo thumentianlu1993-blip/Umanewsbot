@@ -297,7 +297,7 @@ def jra_race_key(url):
 def parse_jra_observation(page, *, url, route, now, allow_scratched_card=False):
     """从真实 JRADB 页头和 CNAME 一起证明身份，绝不拼造结果 URL 后缀。"""
     from bs4 import BeautifulSoup
-    from stable.race_reference_parsers.jra import _parse_barrier
+    from stable.race_reference_parsers.jra import _parse_barrier, jra_card_table, jra_result_table
     from datetime import date
 
     if not route.permits_url(url):
@@ -373,13 +373,17 @@ def parse_jra_observation(page, *, url, route, now, allow_scratched_card=False):
             int(start[2]),
             tzinfo=ZoneInfo(route.timezone),
         ).isoformat()
-    table = header.find_parent("table")
     rows = []
     complete_rows = True
     is_result = bool(static) or urlsplit(url).path.endswith("accessS.html")
-    if not table or not table.select("tbody > tr"):
+    table = jra_result_table(header, race_no[1]) if is_result else jra_card_table(header)
+    runner_rows = table.select(":scope > tbody > tr") if table is not None else []
+    if not runner_rows:
         raise ValueError("jra_roster_missing")
-    for tr in table.select("tbody > tr"):
+    # 马匹行中的内嵌表属于其他资料，不参与该行的字段提取。
+    for nested in table.find_all("table"):
+        nested.extract()
+    for tr in runner_rows:
 
         def field(selector):
             node = tr.select_one(selector)

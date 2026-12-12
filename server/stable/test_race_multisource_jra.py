@@ -139,6 +139,82 @@ class JraColdStartTests(TestCase):
         self.assertIsNotNone(self.event.result_confirmed_at)
         self.assertEqual(models.RaceEventRevisionPublication.objects.count(), 1)
 
+    def detached_result(self):
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(self.result, "html.parser")
+        header = soup.select_one(".race_header")
+        table = header.find_parent("table")
+        unit = soup.new_tag("div", attrs={"class": "race_result_unit"})
+        table.wrap(unit)
+        unit.insert(0, header.extract())
+        table.caption.string = "レース結果 11レース"
+        return soup, table
+
+    def test_detached_result_publishes_from_bound_card(self):
+        soup, table = self.detached_result()
+        # 同一页还有退款表，同一赛事区域外也可能有带马号的表。
+        from copy import deepcopy
+        table.parent.insert_before(deepcopy(table))
+        table.insert_before(soup.new_tag("table"))
+        self.result = str(soup)
+        from bs4 import BeautifulSoup
+        card = BeautifulSoup(self.card, "html.parser")
+        header = card.select_one(".race_header")
+        card_table = header.find_parent("table")
+        card_table.wrap(card.new_tag("div", id="syutsuba"))
+        card_table.insert_before(header.extract())
+        card_table.caption.string = "出馬表"
+        self.card = str(card)
+        self.enroll()
+        outcome = run_multisource_claim(claim=self.claim(), now=NOW, fetcher=self.fetch)
+        self.assertTrue(outcome["processed"], outcome)
+        self.event.refresh_from_db()
+        self.assertEqual((self.event.status, self.event.results.count()), ("finished", 13))
+
+    def test_detached_result_requires_unique_table_for_header_race(self):
+        from copy import deepcopy
+        from stable.services.race_data_source_adapters import parse_jra_observation
+
+        for case in ("duplicate", "wrong_number", "outside_unit", "nested_caption"):
+            with self.subTest(case=case):
+                soup, table = self.detached_result()
+                if case == "duplicate":
+                    table.insert_after(deepcopy(table))
+                elif case == "wrong_number":
+                    table.caption.string = "レース結果 10レース"
+                elif case == "nested_caption":
+                    nested = soup.new_tag("table")
+                    nested.append(table.caption.extract())
+                    table.select_one("td.horse").append(nested)
+                else:
+                    table.parent.insert_after(table.extract())
+                with self.assertRaisesMessage(ValueError, "jra_roster_missing"):
+                    parse_jra_observation(str(soup), url=RESULT, route=self.policy.routes[0], now=NOW)
+
+    def test_header_and_runner_cells_belong_to_the_roster_table(self):
+        from bs4 import BeautifulSoup
+        from stable.services.race_data_source_adapters import parse_jra_observation
+
+        for url, page in ((CARD, self.card), (RESULT, self.result)):
+            for case in ("header_in_data_cell", "nested_runner"):
+                with self.subTest(url=url, case=case):
+                    soup = BeautifulSoup(page, "html.parser")
+                    header = soup.select_one(".race_header")
+                    table = header.find_parent("table")
+                    first = table.select_one("tbody > tr")
+                    if case == "header_in_data_cell":
+                        first.td.append(header.extract())
+                        with self.assertRaisesMessage(ValueError, "jra_roster_missing"):
+                            parse_jra_observation(str(soup), url=url, route=self.policy.routes[0], now=NOW)
+                    else:
+                        outer = soup.new_tag("tr")
+                        first.wrap(outer)
+                        first.wrap(soup.new_tag("td"))
+                        first.wrap(soup.new_tag("table"))
+                        with self.assertRaises(ValueError):
+                            parse_jra_observation(str(soup), url=url, route=self.policy.routes[0], now=NOW)
+
     def test_current_jra_display_mode_links_share_one_strong_identity(self):
         from stable.services.race_data_source_adapters import jra_race_key
 
