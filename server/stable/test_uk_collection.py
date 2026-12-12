@@ -311,3 +311,16 @@ class UKRetainedResultTests(TestCase):
         value = self.collect()
         self.assertFalse(value['roster_complete'])
         self.assertEqual(value['result_phase'], 'provisional')
+
+    def test_partial_result_reserves_numbers_for_all_current_starters(self):
+        missing = self.result['runners'].pop()
+        next(r for r in self.card['runners'] if r['horse_id'] == missing['horse_id'])['number'] = '3'
+        with self.assertRaisesRegex(ValueError, 'jra_http_403'):
+            self.collect()
+        self.assertTrue(self.calls[-1].startswith('https://www.sportinglife.com/'))
+
+    def test_retained_off_time_accepts_different_offset_for_same_instant(self):
+        self.old['off_time'] = '2026-12-11T15:25:00+01:00'
+        result = self.collect()
+        self.assertEqual(result['result_phase'], 'official')
+        self.assertEqual(len(self.calls), 2)

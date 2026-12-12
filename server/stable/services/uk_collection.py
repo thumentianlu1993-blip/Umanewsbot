@@ -158,20 +158,25 @@ def _sl_numbers(value,*,route,now,fetcher):
     return supplement_numbers(value,page['race'],source=doc),[index_doc,doc]
 
 
-def _retained_numbers(value,*,event,route):
+def _retained_numbers(value, *, event, route, current_card):
     if not value.get('gaps'):return value
     source=event.source_identities.filter(source_key=route.provider,region_code=route.region,
         identity_namespace=route.identity_namespace).first()
     old=(source.identity_fields or {}).get('multisource_v2',{}) if source else {}
     if any(old.get(k)!=value.get(k) for k in ('external_race_id','local_date')):return value
     result = bool(value.get('result_phase'))
-    if result and (not old.get('roster_complete') or old.get('result_phase')
-            or old.get('venue_key') != _venue(value['course'], route)
-            or old.get('off_time') != value['off_time']):
-        return value
+    if result:
+        try:
+            prior_off = datetime.fromisoformat(old['off_time'])
+        except (KeyError, TypeError, ValueError):
+            return value
+        if (not old.get('roster_complete') or old.get('result_phase')
+                or old.get('venue_key') != _venue(value['course'], route)
+                or prior_off != datetime.fromisoformat(value['off_time'])):
+            return value
     previous = {r['external_runner_id']: r for r in old.get('roster', [])}
     documents = old.get('roster_evidence', {}).get('sources', {})
-    used = {r['number'] for r in value['roster'] if r['number']}
+    used = {r['number'] for r in current_card['roster'] if r['number']}
     resolved = set()
     for row in value['roster']:
         runner_id = row['external_runner_id']
@@ -218,13 +223,14 @@ def fetch_payload(*,event,route,now,fetcher=None):
         documents.append(document)
     if raw.get('date')!=event.local_date.isoformat() or _venue(raw.get('course'),route)!=_venue(event.racecourse,route):
         raise ValueError('uk_event_identity')
-    value=parse_preview(raw)
+    current_card = parse_preview(raw)
+    value = current_card
     if raw.get('race_status')=='result':
         body,doc=_request(api_url('result',race_id=raw['race_id']),route=route,now=now,fetcher=fetcher)
         if body.get('_not_found'):raise ValueError('uk_result_not_published')
         value=parse_result(body,card=raw,allow_partial=True);documents.append(doc)
-        value = _retained_numbers(value, event=event, route=route)
+        value = _retained_numbers(value, event=event, route=route, current_card=current_card)
         if value['gaps']:
             value,supplement=_sl_numbers(value,route=route,now=now,fetcher=fetcher);documents.extend(supplement)
-    if raw.get('race_status')=='declared':value=_retained_numbers(value,event=event,route=route)
+    if raw.get('race_status')=='declared':value=_retained_numbers(value, event=event, route=route, current_card=current_card)
     return dict(value,source_documents=documents,primary_source_url=(api_url('result',race_id=raw['race_id']) if raw.get('race_status')=='result' else raw.get('_uk_source_document_url',documents[0]['url'])))
