@@ -33,14 +33,33 @@ UmaFans 赛事主键 21017，公开 slug 为 `uk-60948-2026`。英国主源 The 
 
 ## 修复和复验
 
-英国赛果先从已绑定的同场完整赛前观测补退赛马的号码，校验赛事 ID、日期、场地、开跑时刻、马匹 ID、马名、号码占用和原卡逐行字段。开跑时刻按绝对时间比较；赛果尚未到齐时，从整张当届卡表检查已占用马号。马号来源记录具体页的散列与采集时间。仅移除已补齐的对应缺项；赛果名次、实跑终态和完整性由当届赛果与赛后卡独立确定。原卡证据不足时继续走原有的同场全名单补证。
+英国赛果先从已绑定的同场完整赛前观测补退赛马的号码，校验赛事 ID、日期、场地、开跑时刻、马匹 ID、马名、号码占用和原卡逐行字段。赛前原卡、当届卡表、赛果的开跑时刻按绝对时间比较。赛果尚未到齐时，从整张当届卡表按数值检查已占用马号。马号来源记录具体页的散列与采集时间。仅移除已补齐的对应缺项；赛果名次、实跑终态和完整性由当届赛果与赛后卡独立确定。原卡证据不足时继续走原有的同场全名单补证。
 
-可复用的最小样本在 `server/stable/test_uk_collection.py 的 cheltenham_case`，保留赛场、马匹身份、号码、名次和终态。私有原件没有入库。修前失败用例复现了同一索引 403。修后本地 PostgreSQL 的英国采集、解析、工作流、赛前、身份恢复和发布约束六个模块共 71 项通过。另在生产 worker 的提交上仅替换修复模块，用保留的两份完整响应与原赛前观测在独立库复演，走单场 claim、写入、公开详情 GET、再次 claim。七匹逐行展示、两种无名次终态、running → finished 及重跑版本数均通过。生产数据库始终只读。
+可复用的最小样本在 `server/stable/test_uk_collection.py 的 cheltenham_case`，保留赛场、马匹身份、号码、名次和终态。私有原件没有入库。修前失败用例复现了同一索引 403。修后本地 PostgreSQL 的英国采集、解析、工作流、赛前、身份恢复和发布约束六个模块共 73 项通过。另在生产 worker 的提交上仅替换修复模块，用保留的两份完整响应与原赛前观测在独立库复演，走单场 claim、写入、公开详情 GET、再次 claim。七匹逐行展示、两种无名次终态、running → finished 及重跑版本数均通过。生产数据库始终只读。
 
 ## 单场恢复与回滚
 
 1. 发布前重新读取赛事 21017、来源身份 655、外部 ID、来源策略、写入所有者、手动锁、现行结果版本和检查点。如果已由定时重试修复，先逐匹验收，免去重复补采。
 2. 按发布协调流程固定候选镜像与上一版可恢复镜像。代码只涉及英国 TRA 取数编排；无需迁移、改配置或改开关。切换前保存受影响 worker 的实际镜像摘要，以及本场赛前卡、参赛关系、现有赛果版本/投影指针、赛事状态、来源绑定和检查点的一致性备份。恢复前验证备份可读。
-3. 发布后优先等现有赛果检查点领取本场。若需定向补采，使用现有 `claim_multisource_events(event_ids=[21017], historical=True, now=…)`，校验唯一 claim 的赛事及来源后调用 `run_multisource_claim`。原有租约、请求预算、人工锁和版本校验继续生效。此场预期只需已绑定的 TRA 单场卡表及赛果；先核实赛前号码证据仍在，若单场重放需要清单外请求则中止本次人工补采。
+3. 发布后优先等现有赛果检查点领取本场。若需定向补采，使用现有 `claim_multisource_events(event_ids=[21017], historical=True, now=…)`，校验唯一 claim 的赛事及来源后调用 `run_multisource_claim`。原有租约、请求预算、人工锁和版本校验继续生效。此场预期只需已绑定的 TRA 单场卡表及赛果；人工补采须在同一进程内先安装以下请求边界。该段包裹领取后的正式执行入口，额外请求在发送前终止。
+
+   ```python
+   from unittest.mock import patch
+   from stable.services import uk_collection as uk
+
+   allowed = {uk.api_url(kind, race_id='rac_32306288794') for kind in ('card', 'result')}
+   request = uk._request
+
+   def bounded(url, **options):
+       if url not in allowed:
+           raise ValueError('single_event_scope')
+       return request(url, **options)
+
+   with patch.object(uk, '_request', side_effect=bounded), patch.object(
+       uk, '_sl_numbers', side_effect=ValueError('single_event_supplement_out_of_scope')
+   ):
+       outcome = run_multisource_claim(claim=claim, now=timezone.now())
+   ```
+
 4. 对照上表逐匹验收公开详情、正式版本、检查点成功时间、实跑数与退赛行，核查缓存更新后的页面。再次消费相同结果应保持七行和同一正式版本。检查点被占用时等待其正常结束。
 5. 程序异常时恢复本次切换前的 worker 镜像。若已产生错误数据，仅在现行版本仍等于本次新写版本时，持发布锁及该场写入锁，按备份恢复该场的版本指针、结果投影、状态、相关参赛行及检查点，保留故障证据。若出现后续人工或来源修订，先比对差异，避免覆盖较新的结果。恢复后重读数据库和公开页。

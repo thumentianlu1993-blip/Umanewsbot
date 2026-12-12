@@ -324,3 +324,14 @@ class UKRetainedResultTests(TestCase):
         result = self.collect()
         self.assertEqual(result['result_phase'], 'official')
         self.assertEqual(len(self.calls), 2)
+
+    def test_current_card_off_time_must_match_result_and_prior(self):
+        self.card['off_dt'] = '2026-12-11T13:50:00+00:00'
+        with self.assertRaisesRegex(ValueError, 'jra_http_403'):
+            self.collect()
+
+    def test_leading_zero_does_not_free_an_occupied_number(self):
+        for document in (self.card, self.result):
+            next(r for r in document['runners'] if r['number'] == '4')['number'] = '03'
+        with self.assertRaisesRegex(ValueError, 'jra_http_403'):
+            self.collect()

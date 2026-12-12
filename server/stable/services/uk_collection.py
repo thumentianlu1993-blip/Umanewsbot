@@ -172,18 +172,19 @@ def _retained_numbers(value, *, event, route, current_card):
             return value
         if (not old.get('roster_complete') or old.get('result_phase')
                 or old.get('venue_key') != _venue(value['course'], route)
-                or prior_off != datetime.fromisoformat(value['off_time'])):
+                or not (prior_off == datetime.fromisoformat(current_card['off_time'])
+                        == datetime.fromisoformat(value['off_time']))):
             return value
     previous = {r['external_runner_id']: r for r in old.get('roster', [])}
     documents = old.get('roster_evidence', {}).get('sources', {})
-    used = {r['number'] for r in current_card['roster'] if r['number']}
+    used = {int(r['number']) for r in current_card['roster'] if r['number']}
     resolved = set()
     for row in value['roster']:
         runner_id = row['external_runner_id']
         prior = previous.get(runner_id, {})
         number = prior.get('number', '')
         if (row['number'] or row['status'] != 'non_runner' or not number.isdigit() or int(number) <= 0
-                or number in used or name_key(prior.get('horse_name', '')) != name_key(row['horse_name'])):
+                or int(number) in used or name_key(prior.get('horse_name', '')) != name_key(row['horse_name'])):
             continue
         if result:
             # 正式赛果须能追到原卡中直接报告马号的那一页，不能引用多页合并摘要。
@@ -201,7 +202,7 @@ def _retained_numbers(value, *, event, route, current_card):
         else:
             evidence = {k: old[k] for k in ('canonical_url', 'raw_sha256', 'fetched_at')}
         row['number'] = number
-        used.add(number)
+        used.add(int(number))
         row['field_provenance']['number_source'] = evidence
         resolved.add('non_runner_number_missing:' + runner_id)
     value['gaps'] = [gap for gap in value['gaps'] if gap not in resolved]
