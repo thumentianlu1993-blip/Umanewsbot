@@ -36,7 +36,8 @@ class HKJCRealSourceTests(SimpleTestCase):
             parse_hkjc_observation(page, url=url, route=route(), now=NOW)
         self.assertFalse(is_fault("not_published"))
         self.assertLess(delay("not_published"), delay("hkjc_page_identity_missing"))
-        for bad in (page.replace("Sha Tin", "Happy Valley"), page.replace("13/12", "09/12"),
+        mixed = page.replace("</div></div>", "</div><table><tr><td>RACE 3 (269)</td></tr></table></div>")
+        for bad in (mixed, page.replace("Sha Tin", "Happy Valley"), page.replace("13/12", "09/12"),
                     page.replace("localResults", "footer"), page.replace("shortly.", "later.")):
             with self.assertRaisesMessage(ValueError, "hkjc_page_identity_missing"):
                 parse_hkjc_observation(bad, url=url, route=route(), now=NOW)
