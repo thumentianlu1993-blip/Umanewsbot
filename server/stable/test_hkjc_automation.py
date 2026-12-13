@@ -43,6 +43,37 @@ class HKJCRealSourceTests(SimpleTestCase):
             with self.assertRaisesMessage(ValueError, "hkjc_page_identity_missing"):
                 parse_hkjc_observation(bad, url=url, route=route(), now=NOW)
 
+    def test_hong_kong_cup_unofficial_dividends_wait_for_full_results(self):
+        from datetime import timedelta
+        from stable.services.race_collection_failures import delay, is_fault
+
+        url = 'https://racing.hkjc.com/en-us/local/information/localresults?racedate=2026/12/13&Racecourse=ST&RaceNo=8'
+        # 香港杯 17:06 已有前四名和临时派彩，仍缺正式成绩表。
+        page = """<div class="localResults">
+        <div class="raceMeeting_select"><span>Race Meeting: 13/12/2026 Sha Tin</span></div>
+        <div class="race_tab"><table><thead><tr><td>RACE 8 (274)</td></tr></thead></table></div>
+        <div><span>Unofficial Dividends</span><hr></div>
+        <div class="performance"><table><thead><tr>
+        <td>Pla.</td><td>Horse No.</td><td>Horse</td><td>Jockey</td></tr></thead>
+        <tbody><tr><td>1</td><td>11</td><td>MASSIVE SOVEREIGN</td><td>Z Purton</td></tr>
+        <tr><td>2</td><td>1</td><td>ALMAQAM</td><td>K Shoemark</td></tr>
+        <tr><td>3</td><td>3</td><td>VOYAGE BUBBLE</td><td>M Guyon</td></tr>
+        <tr><td>4</td><td>5</td><td>ZAYDANN</td><td>M Barzalona</td></tr></tbody></table></div></div>"""
+        with self.assertRaisesMessage(ValueError, 'result_not_final'):
+            parse_hkjc_observation(page, url=url, route=route(), now=NOW)
+        self.assertFalse(is_fault('result_not_final'))
+        self.assertEqual(delay('result_not_final', attempts=2, repeated=True), timedelta(minutes=1))
+        for broken, reason in (
+            (page.replace('Unofficial Dividends', 'Dividends'), 'hkjc_result_partial'),
+            (page.replace('Jockey', 'Trainer'), 'hkjc_result_partial'),
+            (page.replace('</tbody></table>', '</tbody></table><table></table>'), 'hkjc_result_partial'),
+            ('<nav>RACE 8</nav>' + page.replace('RACE 8', 'RACE 7'), 'hkjc_result_partial'),
+            (page.replace('RACE 8', 'RACE 7'), 'hkjc_page_identity_missing'),
+            (page.replace('Sha Tin', 'Happy Valley'), 'hkjc_meeting_header_mismatch'),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesMessage(ValueError, reason):
+                parse_hkjc_observation(broken, url=url, route=route(), now=NOW)
+
     def test_result_incident_table_is_not_another_result_table(self):
         value=self.result()
         self.assertEqual(len(value['roster']),13)
