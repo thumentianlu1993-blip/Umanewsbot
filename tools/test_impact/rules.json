@@ -1006,6 +1006,9 @@
     "scripts/application_image_test_worker.py"
   ],
   "paths": {
+    "server/stable/services/numeric_surface_audit.py": [
+      "numeric_surface_audit"
+    ],
     "docs/changes/next-version-capabilities/lanes/C/U01-offline-cases.json": [
       "module:stable.test_race_information_display_pages",
       "module:stable.test_race_information_display",
