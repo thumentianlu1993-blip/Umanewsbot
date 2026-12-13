@@ -1,0 +1,41 @@
+{
+  "card": [
+    ["N°", "Cas.", "Cheval", "Art.", "Corde", "SA", "Poids", "Déch.", "Jockey", "Entraîneur", "Musique", "Valeur", "", ""],
+    ["1", "", "Nana Castel", "", "(7)", "F3", "62", "-", "G. Trolley de Prevaux", "J. Delaunay", "1p2p", "-", "-", "-"],
+    ["2", "", "Nefertiti", "", "(6)", "F3", "62", "-", "M. Protti", "Mlle D. Mele", "1p", "-", "-", "-"],
+    ["3", "", "Na de Fumesson", "", "(1)", "F3", "62", "-", "P. Remoué", "S. Gouyette", "3p4p9p", "-", "-", "-"],
+    ["4", "", "Nouvelle Régle", "", "(4)", "F3", "62", "-", "H. Lebouc", "Sté. Laurent & Mathéo Viel", "5p", "-", "-", "-"],
+    ["5", "", "Nazaréenne", "", "(2)", "F3", "62", "-", "Y. Rousset", "B. Hardou", "2p", "-", "-", "-"],
+    ["6", "", "Neferkara", "", "(3)", "F3", "62", "-", "A. Subias", "N. Paysan", "5p6p", "-", "-", "-"],
+    ["7", "", "Nika Love", "", "(5)", "F3", "62", "-", "L. Roussel", "Asso. Philippe & Camille Peltier", "3p3p5p", "-", "-", "-"]
+  ],
+  "result": [
+    {"rank": "1er", "leaves": ["2.", "Nefertiti", "M. Protti(62 kg)", "3'19\"4", "-", "-"]},
+    {"rank": "2e", "leaves": ["4.", "Nouvelle Régle", "H. Lebouc(62 kg)", "CTETE", "-", "-"]},
+    {"rank": "3e", "leaves": ["1.", "Nana Castel", "G. Trolley de Prevaux(62 kg)", "1 1/4", "-", "-"]},
+    {"rank": "4e", "leaves": ["7.", "Nika Love", "L. Roussel(62 kg)", "1/2", "-", "-"]},
+    {"rank": "5e", "leaves": ["6.", "Neferkara", "A. Subias(62 kg)", "8 1/2", "-", "-"]},
+    {"rank": "6e", "leaves": ["5.", "Nazaréenne", "Y. Rousset(62 kg)", "4 1/2", "-", "-"]},
+    {"rank": "7e", "leaves": ["3.", "Na de Fumesson", "P. Remoué(62 kg)", "6 1/2", "-", "-"]}
+  ],
+  "fg_card": [
+    ["N°", "Cheval", "Père/Mère", "Jockey", "Poids"],
+    ["1", "NANA CASTEL F.AQ. 3 a.", "", "GUILLAUME TROLLEY DE PREVAUX", "62 kg"],
+    ["2", "NEFERTITI F.AQ. 3 a.", "", "MARTIN PROTTI", "62 kg"],
+    ["3", "NA DE FUMESSON F.AQ. 3 a.", "", "PIERRE REMOUE", "62 kg"],
+    ["4", "NOUVELLE REGLE F.AQ. 3 a.", "", "HUGO LEBOUC", "62 kg"],
+    ["5", "NAZAREENNE F.AQ. 3 a. ... (Sup.)", "", "YOANN ROUSSET", "62 kg"],
+    ["6", "NEFERKARA F.AQ. 3 a. ... (Sup.)", "", "ANTOINE SUBIAS", "62 kg"],
+    ["7", "NIKA LOVE F.AQ. 3 a.", "", "LEO ROUSSEL", "62 kg"]
+  ],
+  "fg_result": [
+    ["Place", "Cheval", "N°", "Père/Mère", "Écart au précédent", "Entraîneur", "Jockey", "Poids"],
+    ["1", "NEFERTITI F.AQ. 3 a.", "02", "Par: IN SWOOP et FEUILLE DE CHENE (MONTMARTRE)", "(Corde:06)", "D. MELE (S)", "MARTIN PROTTI", "62 kg"],
+    ["2", "NOUVELLE REGLE F.AQ. 3 a.", "04", "Par: IVANHOWE et REGLE DE L'ART (VIDEO ROCK)", "CTT (Corde:04)", "L&M. VIEL (S)", "HUGO LEBOUC", "62 kg"],
+    ["3", "NANA CASTEL F.AQ. 3 a.", "01", "Par: MAGNETICJIM et HISTOIRE DE L'ART (RAIL LINK)", "5/4 (Corde:07)", "J. DELAUNAY (S)", "GUILLAUME TROLLEY DE PREVAUX", "62 kg"],
+    ["4", "NIKA LOVE F.AQ. 3 a.", "07", "Par: TELECASTER et FEMME DE TETE (DAY FLIGHT)", "1/2 (Corde:05)", "P&C. PELTIER (S)", "LEO ROUSSEL", "62 kg"],
+    ["5", "NEFERKARA F.AQ. 3 a.", "06", "Par: BORN TO SEA et FARAFRA (MARTALINE)", "8.5 (Corde:03)", "N. PAYSAN", "ANTOINE SUBIAS", "62 kg"],
+    ["6", "NAZAREENNE F.AQ. 3 a.", "05", "Par: CASTLE DU BERLAIS et ULODENE (DENHAM RED)", "4.5 (Corde:02)", "B. HARDOU", "YOANN ROUSSET", "62 kg"],
+    ["7", "NA DE FUMESSON F.AQ. 3 a.", "03", "Par: MAGNETICJIM et GRACILE (VATORI)", "6.5 (Corde:01)", "S. GOUYETTE (S)", "PIERRE REMOUE", "62 kg"]
+  ]
+}

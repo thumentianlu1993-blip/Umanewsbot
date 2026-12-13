@@ -4,9 +4,10 @@ const MAX_BYTES=2*1024*1024;
 function validateUrl(value){
  if(typeof value!=='string'||value.length>2048)throw Error('url_rejected');
  const u=new URL(value);
- if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||/%2f|%5c|%2e|\\/i.test(u.pathname))throw Error('url_rejected');
+ const pmh=u.hostname==='www.geny.com'&&u.pathname.startsWith('/course/')&&u.search==='?orga=PMH';
+ if(u.protocol!=='https:'||u.username||u.password||u.port||(u.search&&!pmh)||u.hash||/%2f|%5c|%2e|\\/i.test(u.pathname))throw Error('url_rejected');
  const valid=u.hostname==='www.geny.com'
-  ? /^\/(?:programme\/\d{4}-\d{2}-\d{2}|course\/\d+-\d{4}-\d{2}-\d{2}-[^/]+\/(?:partants-pronostics|arrivee-rapports))$/.test(u.pathname)
+  ? /^\/(?:programme\/\d{4}-\d{2}-\d{2}(?:\/orga\/PMH)?|course\/\d+-\d{4}-\d{2}-\d{2}-[^/]+\/(?:partants-pronostics|arrivee-rapports))$/.test(u.pathname)
   : u.hostname==='www.france-galop.com'&&/^\/fr\/(?:course\/detail\/\d{4}\/[PO]\/[A-Za-z0-9=]+|courses\/pattern-listed)$/.test(u.pathname);
  if(!valid)throw Error('url_rejected');
  return u;
@@ -40,9 +41,13 @@ async function collect(url,chromium){
    try{
     await page.waitForFunction(()=>document.querySelector('table tr td')||document.body.innerText.includes('ARRIVÉE DÉFINITIVE')||document.body.innerText.includes('AUCUNE LISTE DIFFUSABLE'),null,{timeout:15000});
    }catch(error){
-    // 完整赛事标题但尚无最终结果的Geny页仍交给解析器判阶段；不把空表当结果。
-    // 卡表、登录页和网络/脚本错误继续拒绝。日期/场地身份由解析器复核。
-    if(!(error.name==='TimeoutError'&&target.hostname==='www.geny.com'
+    // 先等完整表格。无表时也允许已识别的法国赛日页提供时间，身份仍由后端核验。
+    if(error.name!=='TimeoutError')throw error;
+    if(target.hostname==='www.france-galop.com'){
+     const text=await page.innerText('body',{timeout:1000});
+     if(!/\d+(?:ème|ère|er)\([PO]\/\s*\d+\),\s*—\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}h\d{2},/.test(text)
+       || !/\bARRIVEE (?:NON ENREGISTREE|OFFICIELLE)\s*:/.test(text))throw error;
+    }else if(!(target.hostname==='www.geny.com'
       &&target.pathname.endsWith('/arrivee-rapports')
       &&/^Arrivée et rapports (?:de la course|du Quinté\+) .+ \| Geny$/.test(await page.title())))throw error;
    }

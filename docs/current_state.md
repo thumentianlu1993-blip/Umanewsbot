@@ -1,3 +1,7 @@
+## 2026-12-13 法国 Durtal 与 PMH
+
+#348 已合并，赛时补丁已部署到赛事同步 worker。Durtal 第四场按已核对的单场清单于北京时间 23:34 验收七匹，已完赛。Geny 专用目录、France Galop 赛果兜底与旧回执差距展示是独立候选，未切生产来源策略。见[排查与方案](changes/france-pmh-results/design.md)和[交付边界](changes/france-pmh-results/rollout.md)。
+
 ## 美国赛后 Equibase 自动补查候选
 
 候选将人工表单切换为美国赛果任务的缺报补查。完赛后 30 分钟可查，同场间隔 60 分钟、不同场间隔 30 分钟。默认关闭，待发布。[设计与范围](changes/equibase-automatic-results/design.md)

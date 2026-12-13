@@ -16,8 +16,9 @@ def browser_document_budget(url):
     """Geny白名单页面的一次同URL重载须同时计入浏览器合同与请求预算。"""
     parsed = urlsplit(url)
     return 2 if (parsed.scheme == 'https' and parsed.netloc == 'www.geny.com'
-        and re.fullmatch(r'/(?:programme/\d{4}-\d{2}-\d{2}|course/\d+-\d{4}-\d{2}-\d{2}-[^/]+/(?:partants-pronostics|arrivee-rapports))', parsed.path)
-        and not parsed.query and not parsed.fragment) else 1
+        and re.fullmatch(r'/(?:programme/\d{4}-\d{2}-\d{2}(?:/orga/PMH)?|course/\d+-\d{4}-\d{2}-\d{2}-[^/]+/(?:partants-pronostics|arrivee-rapports))', parsed.path)
+        and (not parsed.query or (parsed.path.startswith('/course/') and parsed.query == 'orga=PMH'))
+        and not parsed.fragment) else 1
 
 
 def fetch_browser_document(url):
