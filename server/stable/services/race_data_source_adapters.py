@@ -1440,6 +1440,27 @@ def parse_nar_observation(page, *, url, route, now):
     return value
 
 
+def _hkjc_unofficial_results(soup, number):
+    """香港赛马会派彩初报只有名次、马号、马名和骑手，等待正式表再发布。"""
+    sections = soup.select('.localResults')
+    if len(sections) != 1:
+        return False
+    section = sections[0]
+    headings = section.select(':scope > .race_tab thead')
+    if len(headings) != 1 or not re.fullmatch(
+        rf'RACE\s+{number}\s*\(\d+\)', headings[0].get_text(' ', strip=True), re.I
+    ):
+        return False
+    tables = section.select(':scope > .performance > table')
+    if len(tables) != 1:
+        return False
+    notice = tables[0].parent.find_previous_sibling()
+    if not notice or notice.get_text(' ', strip=True) != 'Unofficial Dividends':
+        return False
+    columns = tables[0].select(':scope > thead > tr > :is(td, th)')
+    return [cell.get_text(' ', strip=True) for cell in columns] == ['Pla.', 'Horse No.', 'Horse', 'Jockey']
+
+
 def parse_hkjc_observation(page, *, url, route, now):
     if urlsplit(url).path.lower().endswith(('/racecard', '/racecard.aspx')):
         from .hkjc_sources import parse_card
@@ -1505,6 +1526,9 @@ def parse_hkjc_observation(page, *, url, route, now):
         for t in soup.select("table")
         if all(label in t.get_text(' ', strip=True) for label in ('Pla.', 'Horse No.', 'Finish Time', 'Jockey', 'Trainer'))
     ]
+    if (not tables and urlsplit(url).path == '/en-us/local/information/localresults'
+            and _hkjc_unofficial_results(soup, number)):
+        raise ValueError('result_not_final')
     if len(tables) != 1:
         raise ValueError("hkjc_result_partial")
     complete_rows = len(tables[0].select("tr")) - 1 == len(parsed["results"])
