@@ -139,6 +139,31 @@ class FranceSourceTests(SimpleTestCase):
         self.assertEqual(sum(v['source_stage']=='probable_runners' for v in values),1)
         self.assertTrue(all(not row['horse_number'] for v in values for row in v['items']))
 
+    def test_durtal_arrival_pages_supply_schedule_without_publishing_a_roster(self):
+        from stable.services.france_sources import parse_france_galop_document
+        doc = dict(
+            url='https://www.france-galop.com/fr/course/detail/2026/P/RzVIWXM4NTE1bVcxeHF6bTRhdTRpdz09',
+            title='PRIX DES GUILLEDINES | France Galop',
+        )
+        header = '4ème(P/ 6261), — 13/12/2026 14h30, DURTAL\nPLAT , 2.900 mètres\n'
+        for marker in ('ARRIVEE NON ENREGISTREE', 'ARRIVEE OFFICIELLE'):
+            with self.subTest(marker=marker):
+                doc['text'] = header + marker + ' : 7 Partants Définitifs. - PMH -'
+                value = parse_france_galop_document(doc)
+                self.assertEqual(value['off_time'], '2026-12-13T14:30:00+01:00')
+                self.assertEqual(value['race_number'], '4')
+                self.assertEqual(value['external_race_id'], 'P6261')
+                self.assertEqual(value['stage'], 'not_published')
+                self.assertEqual(value['items'], [])
+                self.assertEqual(value['france_basic_v1']['fields'], {})
+                doc['text'] = doc['text'].replace('14h30', '00h00')
+                self.assertFalse(parse_france_galop_document(doc)['off_time'])
+
+        for invalid in (header + 'statut inconnu', header + header + 'ARRIVEE OFFICIELLE :',
+                        header.replace('P/', 'O/') + 'ARRIVEE NON ENREGISTREE :'):
+            with self.assertRaises(ValueError):
+                parse_france_galop_document(dict(doc, text=invalid))
+
     def test_entries_are_not_numbered_and_zero_clock_is_unpublished(self):
         from stable.services.france_sources import parse_france_galop_document
         value=parse_france_galop_document(self.fg())
@@ -273,6 +298,39 @@ class FrancePreviewWorkflowTests(TestCase):
             valid_until='2028-01-01T00:00:00Z',venue_aliases={'fr:chantilly':['Chantilly']},
             allowed_hosts=['www.france-galop.com'],allowed_path_prefixes=['/fr/course/']),'a'*64)
 
+    @override_settings(RACE_DATA_SYNC_SCHEDULE_APPLY_ENABLED=True,
+                       RACE_DATA_SYNC_ENABLED_FIELDS=('off_time', 'local_start_time', 'timezone_name'))
+    def test_missing_geny_meeting_keeps_france_galop_time_in_same_claim(self):
+        from types import SimpleNamespace
+        from stable.services.france_pre_race import discover_france_pre_race
+        from stable.services.race_data_source_adapters import SourceRoute
+
+        url = FranceSourceTests.fg()['url']
+        self.event.source_refs = {'primary': url}
+        self.event.save()
+        geny = SourceRoute(dict(self.route.payload, provider='geny', allowed_hosts=['www.geny.com'],
+                                allowed_path_prefixes=['/programme/', '/course/']), 'b' * 64)
+        fg = SourceRoute(dict(self.route.payload, parser_version='france-automation-v1'), self.route.digest)
+        policy = SimpleNamespace(routes=(geny, fg), valid=lambda now: True)
+        index = 'https://www.geny.com/programme/2026-11-20'
+        pages = {
+            index: '<a href="/programme/2026-11-21">Demain</a>',
+            url: '<title>PRIX MIESQUE | France Galop</title>'
+                 '<div>4ème(P/ 582), — 20/11/2026 14h30, CHANTILLY</div>'
+                 '<p>ARRIVEE NON ENREGISTREE : 7 Partants Définitifs.</p>',
+        }
+        now = datetime(2026, 11, 20, 13, 17, tzinfo=timezone.utc)
+        result = discover_france_pre_race(now=now, clock=lambda: now, policy=policy,
+                                          fetcher=lambda link, **kwargs: pages.pop(link))
+        self.assertEqual(pages, {})
+        self.assertEqual(result['checked'], 1)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.race_datetime, now.replace(minute=30))
+        self.assertEqual(self.event.field_authorities.get(field_name='race_datetime').external_id, 'P582')
+        self.assertEqual(self.event.data_candidates.get().module, 'basic')
+        self.assertEqual(self.event.status, 'scheduled')
+        self.assertFalse(self.event.runners.exists() or self.event.results.exists())
+
     def test_early_entries_preview_is_idempotent_and_failure_preserves_it(self):
         from stable.services import race_pre_race as pre
         from stable.services.france_pre_race import complete,public_france_preview
@@ -346,7 +404,13 @@ class FranceResultWorkflowTests(TestCase):
             original_name="Prix de l'Avenir",country_region='france',racecourse='Nantes',race_series=series,
             local_date=date(2026,11,2),timezone_name='Europe/Paris',status='scheduled',visibility_status='published',
             source_refs={'primary':self.base+'arrivee-rapports'})
-        for target,value in [('django.utils.timezone.now',NOW),('stable.services.race_data_source_adapters.load_multisource_policy',self.policy),('stable.services.france_release.load_multisource_policy',self.policy)]:
+        # 修复工具可能已在测试收集时导入，直接替换其使用处，避免依赖模块导入顺序。
+        for target,value in [
+            ('django.utils.timezone.now', NOW),
+            ('stable.services.france_field_repair.load_multisource_policy', self.policy),
+            ('stable.services.france_release.load_multisource_policy', self.policy),
+            ('stable.services.race_data_source_adapters.load_multisource_policy', self.policy),
+        ]:
             p=patch(target,return_value=value);p.start();self.addCleanup(p.stop)
 
     def fetch(self,url,**kwargs):

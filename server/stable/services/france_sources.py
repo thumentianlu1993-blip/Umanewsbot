@@ -251,14 +251,29 @@ def parse_france_galop_document(doc):
     if p.scheme!='https' or p.netloc!='www.france-galop.com' or not re.fullmatch(r'/fr/course/detail/\d{4}/[PO]/[A-Za-z0-9=]+',p.path):
         raise ValueError('fg_source_url')
     body=text(doc.get('text',''))
-    meta=re.search(r'(\d+)(?:ème|ère|er)\([PO]/\s*\d+\),\s*—\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}h\d{2}),\s*([^\n]+)',doc.get('text',''))
-    if not meta:raise ValueError('fg_identity_missing')
-    day=datetime.strptime(meta[2],'%d/%m/%Y').date()
-    off='' if meta[3]=='00h00' else datetime.strptime(meta[2]+' '+meta[3],'%d/%m/%Y %Hh%M').replace(tzinfo=ZoneInfo('Europe/Paris')).isoformat()
-    value=dict(local_date=day.isoformat(),venue=meta[4].strip(),race_number=meta[1],
+    headers = list(re.finditer(
+        r'(\d+)(?:ème|ère|er)\(([PO])/\s*(\d+)\),\s*—\s*(\d{2}/\d{2}/\d{4})\s+(\d{2}h\d{2}),\s*([^\n]+)',
+        doc.get('text', ''),
+    ))
+    if len(headers) != 1:
+        raise ValueError('fg_identity_missing')
+    number, discipline, code, date_text, clock, venue = headers[0].groups()
+    day = datetime.strptime(date_text, '%d/%m/%Y').date()
+    if not p.path.startswith(f'/fr/course/detail/{day.year}/{discipline}/'):
+        raise ValueError('fg_identity_mismatch')
+    off = '' if clock == '00h00' else datetime.strptime(
+        date_text + ' ' + clock, '%d/%m/%Y %Hh%M'
+    ).replace(tzinfo=ZoneInfo('Europe/Paris')).isoformat()
+    value=dict(local_date=day.isoformat(),venue=venue.strip(),race_number=number,
         race_name=doc['title'].split(' | ')[0],off_time=off,items=[],schedule=[row for table in doc.get('tables',[]) for row in table.get('rows',[]) if len(row)==3 and re.fullmatch(r'\d{2}h\d{2} PARIS',row[-1])])
     from .france_basic_fields import parse_basic
     value['france_basic_v1'] = parse_basic(doc, identity={k:value[k] for k in ('local_date','venue','race_name')})
+    # 赛日页已撤下 Après 阶段。只把同场时刻交给既有时间仲裁，不把到达表当名单。
+    arrival = re.search(r'\bARRIVEE (NON ENREGISTREE|OFFICIELLE)\s*:', body)
+    if arrival:
+        value['france_basic_v1']['fields'] = {}
+        return dict(value, stage='not_published', external_race_id=discipline + code,
+                    source_stage='arrival_pending' if arrival[1] == 'NON ENREGISTREE' else 'official_arrival')
     if 'AUCUNE LISTE DIFFUSABLE' in body:
         return dict(value,stage='not_published',source_stage='not_published')
     phase=re.search(r'Après\s+([^:]+):',body,re.I)
