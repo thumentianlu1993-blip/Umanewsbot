@@ -24,6 +24,23 @@ class HKJCRealSourceTests(SimpleTestCase):
             url=f'https://racing.hkjc.com/en-us/local/information/localresults?racedate={day}&Racecourse=ST&RaceNo=8',
             route=route(), now=NOW)
 
+    def test_sha_tin_vase_meeting_waits_for_its_result(self):
+        from stable.services.race_collection_failures import is_fault, delay
+
+        url = "https://racing.hkjc.com/en-us/local/information/localresults?racedate=2026/12/13&Racecourse=ST&RaceNo=4"
+        # 12 月 13 日沙田第 4 场首轮返回的结果区，尚无名次表或场号。
+        page = """<div class="localResults commContent"><div class="raceMeeting_select">
+        <span>Race Meeting:  13/12/2026    Sha Tin</span></div>
+        <div>Information will be released shortly.</div></div>"""
+        with self.assertRaisesMessage(ValueError, "not_published"):
+            parse_hkjc_observation(page, url=url, route=route(), now=NOW)
+        self.assertFalse(is_fault("not_published"))
+        self.assertLess(delay("not_published"), delay("hkjc_page_identity_missing"))
+        for bad in (page.replace("Sha Tin", "Happy Valley"), page.replace("13/12", "09/12"),
+                    page.replace("localResults", "footer"), page.replace("shortly.", "later.")):
+            with self.assertRaisesMessage(ValueError, "hkjc_page_identity_missing"):
+                parse_hkjc_observation(bad, url=url, route=route(), now=NOW)
+
     def test_result_incident_table_is_not_another_result_table(self):
         value=self.result()
         self.assertEqual(len(value['roster']),13)
