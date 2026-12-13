@@ -1,6 +1,8 @@
-## 美国赛后 Equibase 自动补查候选
+## 2026-12-08 美国赛后 Equibase 自动补查已上线
 
-候选将人工表单切换为美国赛果任务的缺报补查。完赛后 30 分钟可查，同场间隔 60 分钟、不同场间隔 30 分钟。默认关闭，待发布。[设计与范围](changes/equibase-automatic-results/design.md)
+北京时间 15:29，生产已开启 Equibase 官方单场成绩单补查。美国赛事缺赛果时，已知完赛时间满 30 分钟可查；只有已核实开赛时间时，按开赛后 35 分钟起算。已知延期或取消的赛事跳过。同一场至少间隔 60 分钟，不同场至少间隔 30 分钟。网站继续免费开放。[设计与范围](changes/equibase-automatic-results/design.md)
+
+[PR #342](https://github.com/thumentianlu1993-blip/Umanewsbot/pull/342) 基于 #340 合并为 `d16b1f300`，CI 通过 1,350 项测试。生产已核对 353 场策略换绑；5 条美国来源规则允许访问 Equibase。Web、4 个 worker 和 Beat 的开关均已生效。控制 worker 在重建后自然接到两次赛果调度任务。15:30 检查时，131 场已登记美国赛事中符合补查时机及身份条件的为 0 场，外查额度占用为 0。[发布清单与恢复范围](changes/equibase-automatic-results/rollout.md)
 
 ## 2026-12-06 美国赛事 Equibase 赛果有限补查
 
