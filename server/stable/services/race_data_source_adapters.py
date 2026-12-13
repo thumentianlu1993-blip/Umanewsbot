@@ -1471,7 +1471,7 @@ def parse_hkjc_observation(page, *, url, route, now):
         section = soup.select_one('.localResults')
         if (urlsplit(url).path == '/en-us/local/information/localresults' and section
                 and not section.select_one('table:not(.js_racecard)')
-                and not section.find(string=re.compile(r'^\s*RACE\s+\d+\b', re.I))):
+                and not re.search(r'\bRACE\s+\d+\b', section.get_text(' ', strip=True), re.I)):
             meeting = section.select_one(':scope > .raceMeeting_select span')
             venue = {'ST': 'Sha Tin', 'HV': 'Happy Valley'}.get(course)
             expected = f"Race Meeting: {day:%d/%m/%Y} {venue}"
