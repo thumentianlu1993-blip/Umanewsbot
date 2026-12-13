@@ -722,6 +722,9 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
             if not route.permits_url(card_url):raise ValueError('source_url_rejected')
             card_page = page if url == card_url else fetcher(card_url, route=route, now=now)
             independent_card = parse_geny_observation(card_page, url=card_url, route=route, now=now)
+            if independent_card.get('meeting_session') == 'PMH':
+                from .france_pmh import check_card
+                check_card(event, independent_card)
             if (kind == 'result' and event.local_date <= now.astimezone(ZoneInfo('Europe/Paris')).date()
                 and not (independent_card.get('off_time') and now < aware(independent_card['off_time']))):
                 result_url = geny_page_url(url, 'arrivee-rapports')
@@ -1065,6 +1068,9 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 }
             complete_result = (value.get("result_phase") in ("official", "corrected")
                                and value.get("roster_complete") is True)
+            if route.provider == 'geny' and value.get('meeting_session') == 'PMH' and not complete_result:
+                # 临时榜不能先投影，否则会阻断备用来源的正式榜。
+                raise ValueError('result_incomplete')
             phase = value["result_phase"] if complete_result else "provisional"
             payload = dict(
                 external_race_id=value["external_race_id"],

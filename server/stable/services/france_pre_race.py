@@ -123,7 +123,7 @@ def fetch_france_pre_race(*,event,route,now,fetcher,policy=None):
                     source_refs=public_refs(r['field_provenance'])) for r in observation['roster']]
                 return url,page,dict(stage='numbered',source_stage='final_card',off_time=observation['off_time'],items=items,
                     local_date=observation['local_date'],race_name=observation['raw_names'][0],venue=venue,
-                    **({'pmh_race_number': observation['pmh_race_number']} if observation.get('pmh_race_number') else {}),
+                    **({'pmh_race_number': observation['race_number']} if observation.get('meeting_session') == 'PMH' else {}),
                     external_race_id=observation['external_race_id'],france_basic_v1=observation['france_basic_v1']),geny
     url=discover_source_url(event=event,route=route,now=now,fetcher=fetcher)
     page=fetcher(url,route=route,now=now)

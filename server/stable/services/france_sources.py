@@ -221,6 +221,19 @@ def parse_geny_result(doc, card, *, allow_partial=False):
     return value
 
 
+def _geny_clock(doc, page, day):
+    from bs4 import BeautifulSoup
+    soup=BeautifulSoup(str(page),'html.parser')
+    tz=soup.select_one('meta[name="source-timezone"]')
+    clock=re.search(r'Départ\s*(\d{1,2})h(\d{2})',doc['text'])
+    off=''
+    if clock and tz and (int(clock[1]),int(clock[2])) != (0,0):
+        zone=tz.get('content','')
+        if zone not in ('Europe/Paris','Asia/Shanghai'):raise ValueError('geny_time_zone')
+        off=datetime(day.year,day.month,day.day,int(clock[1]),int(clock[2]),tzinfo=ZoneInfo(zone)).astimezone(ZoneInfo('Europe/Paris')).isoformat()
+    return off, tz, clock
+
+
 def parse_geny_observation(page, *, url, route, now, card_page=None):
     import hashlib
     from bs4 import BeautifulSoup
@@ -251,14 +264,14 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
         if card_page is None:raise ValueError('geny_card_required')
         value=parse_geny_result(doc,document_from_html(card_page,card_url),allow_partial=True)
     else:value=parse_geny_card(doc)
-    soup=BeautifulSoup(str(page),'html.parser')
-    tz=soup.select_one('meta[name="source-timezone"]')
-    clock=re.search(r'Départ\s*(\d{1,2})h(\d{2})',doc['text'])
-    off=''
-    if clock and tz and (int(clock[1]),int(clock[2])) != (0,0):
-        zone=tz.get('content','')
-        if zone not in ('Europe/Paris','Asia/Shanghai'):raise ValueError('geny_time_zone')
-        off=datetime(day.year,day.month,day.day,int(clock[1]),int(clock[2]),tzinfo=ZoneInfo(zone)).astimezone(ZoneInfo('Europe/Paris')).isoformat()
+    off, tz, clock = _geny_clock(doc, page, day)
+    if meeting:
+        if not off:
+            raise ValueError('geny_pmh_time')
+        if card_page is not None:
+            card_off, _, _ = _geny_clock(document_from_html(card_page, card_url), card_page, day)
+            if card_off != off or datetime.fromisoformat(off) > now:
+                raise ValueError('geny_pmh_time')
     for row in value['roster']:
         row['field_provenance']['odds_observed_at']=(getattr(page,'observed_at',None) or now).isoformat()
         if 'card_fields' in row['field_provenance']:
@@ -272,7 +285,8 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
         external_race_id=key[1], race_name=title[1], venue=title[2]), raw_sha256=value['raw_sha256'],
         observed_at=value['fetched_at'], parser_version=route.parser_version)
     if meeting:
-        value['pmh_race_number'] = meeting[0]
+        value['meeting_session'] = 'PMH'
+        value['race_number'] = meeting[0]
     if off:
         value['time_evidence'] = dict(source_timezone=tz.get('content'),kind='scheduled_start',
             source_clock=clock[0],source_url=url,raw_sha256=value['raw_sha256'])

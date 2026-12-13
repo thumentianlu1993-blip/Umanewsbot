@@ -312,6 +312,7 @@ class PmhTests(TestCase):
             ('DURTAL', 'NANTES'),
             ('13/12', '14/12'),
             ('NEFERTITI', 'UNRELATED'),
+            ('NEFERTITI', 'NEFER-TITI'),
             ('02</td>', '04</td>'),
             ('7 Partants', '8 Partants'),
             ('PMH', 'PMU'),
@@ -400,3 +401,85 @@ class PmhTests(TestCase):
 
         self.assertEqual(rows(geny), rows(official))
         self.assertEqual([row[1] for row in rows(official)], list('2417653'))
+
+    def test_new_card_and_result_cannot_both_drift_from_bound_race(self):
+        self.geny(False)
+        self.prepare()
+        self.now = DAY + timedelta(seconds=30)
+        self.discover()
+        self.now += timedelta(minutes=35)
+        self.geny(True)
+        for url in (GENY_CARD, GENY_RESULT):
+            self.pages[url] = self.pages[url].replace('PMH C4', 'PMH C5')
+        self.discover()
+        (claim,) = self.claims()
+        result = run_multisource_claim(claim=claim, now=self.now, fetcher=self.fetch)
+        self.assertFalse(result['processed'])
+        self.assertFalse(self.event.results.exists())
+
+    def test_future_result_time_is_not_accepted(self):
+        self.prepare()
+        self.geny(True)
+        self.pages[GENY_RESULT] = self.pages[GENY_RESULT].replace('14h30', '15h30')
+        self.discover()
+        self.assertFalse(self.claims())
+
+    def test_unresolved_nonrunner_cannot_win(self):
+        self.geny(False)
+        self.pages[GENY_CARD] = self.pages[GENY_CARD].replace('M. Protti', 'NP')
+        self.prepare()
+        self.discover()
+        self.assertNotIn(URL, self.requests)
+        self.assertFalse(self.event.source_identities.filter(source_key='france_galop').exists())
+
+    def test_provisional_geny_gets_official_alternate(self):
+        self.geny(True)
+        self.pages[GENY_RESULT] = self.pages[GENY_RESULT].replace('ARRIVÉE DÉFINITIVE', 'ARRIVÉE PROVISOIRE')
+        self.prepare()
+        out = self.discover()
+        self.assertIn(URL, self.requests)
+        (first,) = self.claims()
+        result = run_multisource_claim(claim=first, now=self.now, fetcher=self.fetch)
+        self.assertEqual(result['reason'], 'result_incomplete')
+        self.assertFalse(self.event.results.exists())
+        self.now += timedelta(seconds=2)
+        self.check_results(out)
+
+    def test_formal_card_first_without_preview_candidate(self):
+        self.geny(False)
+        self.event.race_datetime = DAY.replace(minute=30)
+        self.event.save()
+        self.discover()
+        (first,) = self.claims()
+        self.assertTrue(run_multisource_claim(claim=first, now=self.now, fetcher=self.fetch)['processed'])
+        self.assertEqual(self.event.runners.count(), 7)
+        self.assertFalse(self.event.data_candidates.exists())
+        self.now += timedelta(minutes=35)
+        out = self.discover()
+        self.assertIn(URL, self.requests)
+        (claim,) = self.claims()
+        self.assertEqual(
+            run_multisource_claim(claim=claim, now=self.now, fetcher=self.fetch)['reason'],
+            'result_incomplete',
+        )
+        self.now += timedelta(seconds=2)
+        self.check_results(out)
+
+    def test_published_geny_card_keeps_accents_during_fallback(self):
+        self.geny(False)
+        self.prepare()
+        self.now = DAY + timedelta(seconds=30)
+        self.discover()
+        (first,) = self.claims()
+        result = run_multisource_claim(claim=first, now=self.now, fetcher=self.fetch)
+        self.assertTrue(result['processed'], result)
+        self.assertEqual(self.event.runners.count(), 7)
+        self.now = DAY + timedelta(minutes=35)
+        out = self.discover()
+        (primary,) = self.claims()
+        result = run_multisource_claim(claim=primary, now=self.now, fetcher=self.fetch)
+        self.assertEqual(result['reason'], 'result_incomplete')
+        self.assertFalse(self.event.results.exists())
+        self.now += timedelta(seconds=2)
+        self.check_results(out)
+        self.assertEqual(self.event.results.get(horse_number='5').horse_name, 'Nazaréenne')

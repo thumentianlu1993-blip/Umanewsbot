@@ -2283,7 +2283,8 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
                 )
                 if decision.action not in {'acquired', 'attached', 'replay'}:
                     raise ValueError(decision.reason_code or 'identity_not_applied')
-                if (value.get('pmh_race_number') and not value.get('result_phase')):
+                if (value.get('meeting_session') == 'PMH' and value.get('result_phase') not in ('official', 'corrected')
+                        and not any(r.get('status') == 'non_runner' for r in value['roster'])):
                     queue_pmh_fallback(route)
                 if route.digest in route_diagnostics:
                     route_diagnostics[route.digest] = {**route_diagnostics[route.digest], 'resolved_at': timezone.now().isoformat(), 'needs_attention': False}
