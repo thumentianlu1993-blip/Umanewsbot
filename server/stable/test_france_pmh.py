@@ -483,3 +483,24 @@ class PmhTests(TestCase):
         self.now += timedelta(seconds=2)
         self.check_results(out)
         self.assertEqual(self.event.results.get(horse_number='5').horse_name, 'Nazaréenne')
+
+    def test_withdrawal_after_binding_blocks_alternate(self):
+        self.geny(False)
+        self.prepare()
+        self.discover()
+        self.assertIn(URL, self.requests)
+        self.pages[GENY_CARD] = self.pages[GENY_CARD].replace('M. Protti', 'NP')
+        (first,) = self.claims()
+        result = run_multisource_claim(claim=first, now=self.now, fetcher=self.fetch)
+        self.assertEqual(result['reason'], 'geny_pmh_status_conflict')
+        self.now += timedelta(seconds=2)
+        self.assertFalse(self.claims())
+        self.assertFalse(self.event.results.exists())
+
+    def test_pending_result_time_mismatch_blocks_alternate(self):
+        self.geny(False)
+        self.prepare()
+        self.pages[GENY_RESULT] = self.pages[GENY_RESULT].replace('14h30', '15h30')
+        self.discover()
+        self.assertNotIn(URL, self.requests)
+        self.assertFalse(self.claims())

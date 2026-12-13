@@ -260,10 +260,6 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
             card_text = BeautifulSoup(str(card_page), 'html.parser').get_text(' ', strip=True)
             if re.findall(r'\bPMH\s+C\s*(\d+)\b', text(card_text)) != meeting:
                 raise ValueError('geny_card_identity')
-    if key[4]=='arrivee-rapports':
-        if card_page is None:raise ValueError('geny_card_required')
-        value=parse_geny_result(doc,document_from_html(card_page,card_url),allow_partial=True)
-    else:value=parse_geny_card(doc)
     off, tz, clock = _geny_clock(doc, page, day)
     if meeting:
         if not off:
@@ -272,6 +268,10 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
             card_off, _, _ = _geny_clock(document_from_html(card_page, card_url), card_page, day)
             if card_off != off or datetime.fromisoformat(off) > now:
                 raise ValueError('geny_pmh_time')
+    if key[4]=='arrivee-rapports':
+        if card_page is None:raise ValueError('geny_card_required')
+        value=parse_geny_result(doc,document_from_html(card_page,card_url),allow_partial=True)
+    else:value=parse_geny_card(doc)
     for row in value['roster']:
         row['field_provenance']['odds_observed_at']=(getattr(page,'observed_at',None) or now).isoformat()
         if 'card_fields' in row['field_provenance']:

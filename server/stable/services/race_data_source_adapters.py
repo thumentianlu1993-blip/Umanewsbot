@@ -1069,6 +1069,9 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             complete_result = (value.get("result_phase") in ("official", "corrected")
                                and value.get("roster_complete") is True)
             if route.provider == 'geny' and value.get('meeting_session') == 'PMH' and not complete_result:
+                # 领取时可能已发生退赛。身份冲突不触发 result_incomplete 的备用切换。
+                if any(row.get('status') == 'non_runner' for row in value['roster']):
+                    raise ValueError('geny_pmh_status_conflict')
                 # 临时榜不能先投影，否则会阻断备用来源的正式榜。
                 raise ValueError('result_incomplete')
             phase = value["result_phase"] if complete_result else "provisional"
