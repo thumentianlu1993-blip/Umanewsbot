@@ -1467,6 +1467,18 @@ def parse_hkjc_observation(page, *, url, route, now):
         v in text
         for v in (day.strftime("%d/%m/%Y"), day.strftime("%Y/%m/%d"), day.isoformat())
     ):
+        # HKJC 会先发布当日赛会页，赛事标题与名次表在稍后才出现。
+        section = soup.select_one('.localResults')
+        if (urlsplit(url).path == '/en-us/local/information/localresults' and section
+                and not section.select_one('table:not(.js_racecard)')
+                and not re.search(r'\bRACE\s+\d+\b', section.get_text(' ', strip=True), re.I)):
+            meeting = section.select_one(':scope > .raceMeeting_select span')
+            venue = {'ST': 'Sha Tin', 'HV': 'Happy Valley'}.get(course)
+            expected = f"Race Meeting: {day:%d/%m/%Y} {venue}"
+            if (venue and meeting and meeting.get_text(' ', strip=True).split() == expected.split()
+                    and any(node.string and node.string.strip() == 'Information will be released shortly.'
+                            for node in section.find_all('div', recursive=False))):
+                raise ValueError('not_published')
         raise ValueError("hkjc_page_identity_missing")
     if urlsplit(url).path.startswith('/en-us/'):
         meeting = re.search(r'Race Meeting:\s*(\d{2}/\d{2}/\d{4})\s+(Sha Tin|Happy Valley)', text)
