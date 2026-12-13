@@ -1536,6 +1536,14 @@
     "docs/changes/hkjc-race-fields/ci-scope.json": [
       "infrastructure"
     ],
+    "server/stable/services/france_pmh.py": [
+      "france_race_automation",
+      "race_results"
+    ],
+    "server/stable/fixtures/france_pmh_1704515.json": [
+      "france_race_automation",
+      "race_results"
+    ],
     "server/stable/services/france_sources.py": [
       "france_race_automation"
     ],
@@ -2158,6 +2166,13 @@
         "module:stable.test_race_public_time",
         "module:stable.test_race_news_exposure",
         "public_probe_orm_loader"
+      ],
+      "_attach_result_display_positions": [
+        "france_race_automation",
+        "race_results",
+        "module:stable.test_race_information_display",
+        "module:stable.test_race_information_display_pages",
+        "module:stable.tests_legacy"
       ],
       "_attach_race_term_display_names": [
         "horse_page",

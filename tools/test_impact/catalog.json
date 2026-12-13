@@ -919,6 +919,7 @@
       "stable.test_hkjc_public_fields"
     ],
     "france_race_automation": [
+      "stable.test_france_pmh",
       "stable.test_france_automation",
       "stable.test_france_release_handoff"
     ],
@@ -3108,6 +3109,12 @@
         "hkjc_source_acceptance"
       ]
     },
+    "server/stable/test_france_pmh.py": {
+      "label": "stable.test_france_pmh",
+      "domains": [
+        "france_race_automation"
+      ]
+    },
     "server/stable/test_france_automation.py": {
       "label": "stable.test_france_automation",
       "domains": [
@@ -3764,6 +3771,7 @@
     "stable.test_hkjc_horse_name_policy": "django",
     "stable.test_hkjc_automation": "django",
     "stable.test_hkjc_public_fields": "django",
+    "stable.test_france_pmh": "django",
     "stable.test_france_automation": "django",
     "stable.test_france_release_handoff": "django",
     "stable.test_france_public_fields": "django",
