@@ -3665,8 +3665,11 @@ def _attach_result_display_positions(results):
         RaceRunnerStatus.REFUSED,
     }
     status_labels = dict(RaceRunnerStatus.choices)
+    from .services.france_public_fields import paired_arrival_refs
     for result in results:
         source_refs = result.source_refs or {}
+        if source_refs.get('source_key') == 'france_galop':
+            result.source_refs = source_refs = paired_arrival_refs(source_refs)
         reported_position = result.reported_finish_position
         official_position = (
             result.official_finish_position

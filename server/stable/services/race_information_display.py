@@ -500,6 +500,9 @@ def row_fields(row, *, horse_record=False):
     ctx = source_context(row)
     refs = value(row, 'source_refs', {}) or {}
     margin = value(row, 'margin')
+    if (margin == 'CTT' and refs.get('margin_basis') == 'previous_finisher'
+            and str(refs.get('primary', '')).startswith('https://www.france-galop.com/fr/course/detail/')):
+        margin = 'short head'
     if refs.get('uk_paid_v1') and isinstance(margin, str):
         if margin == '-':
             margin = ''

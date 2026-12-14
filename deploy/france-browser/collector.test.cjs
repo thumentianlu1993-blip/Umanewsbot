@@ -13,10 +13,10 @@ test('仅允许已验证的法国赛事与目录入口',()=>{
    'https://evil.example/course/1','https://www.geny.com:444/programme/2026-11-09']) assert.throws(()=>validateUrl(url));
 });
 
-async function timeoutBrowser(url, title, errorName='TimeoutError') {
+async function timeoutBrowser(url, title, errorName='TimeoutError', body='') {
  const {collect}=require('./collector.cjs');let handler;
  const page={
-  setDefaultTimeout(){},url:()=>url,title:async()=>title,
+  setDefaultTimeout(){},url:()=>url,title:async()=>title,innerText:async()=>body,
   goto:async()=>{await handler({request:()=>({url:()=>url,method:()=>'GET',resourceType:()=>'document',frame:()=>({parentFrame:()=>null})}),continue:async()=>{},abort:async()=>{}});return {status:()=>200};},
   waitForFunction:async()=>{const error=Error('fixture wait timeout');error.name=errorName;throw error;},
   evaluate:async()=>'<html><head><title>'+title+'</title></head><body>Résultats non disponibles</body></html>'
@@ -94,4 +94,26 @@ test('重载后的晚到超限即使abort正常返回也不得交付部分DOM',a
   evaluate:async()=>'<html><body><table><tr><td>partial</td></tr></table></body></html>'};
  const chromium={launch:async()=>({newContext:async()=>({route:async(pattern,fn)=>{handler=fn},newPage:async()=>page}),close:async()=>{}})};
  await assert.rejects(collect(url,chromium),/request_limit/);
+});
+
+test('法国官方无表赛日页仅凭同场头部和明确到达阶段交给解析器',async()=>{
+ const url='https://www.france-galop.com/fr/course/detail/2026/P/RzVIWXM4NTE1bVcxeHF6bTRhdTRpdz09';
+ const title='PRIX DES GUILLEDINES | France Galop';
+ const header='4ème(P/ 6261), — 13/12/2026 14h30, DURTAL\n';
+ for(const marker of ['ARRIVEE NON ENREGISTREE :','ARRIVEE OFFICIELLE :']){
+  const doc=await timeoutBrowser(url,title,'TimeoutError',header+marker);
+  assert.equal(doc.navigation_count,1);
+  await assert.rejects(timeoutBrowser(url,title,'TimeoutError',marker));
+  await assert.rejects(timeoutBrowser(url,title,'NetworkError',header+marker));
+ }
+ await assert.rejects(timeoutBrowser(url,title,'TimeoutError',header));
+});
+test('PMH 仅允许赛日目录与精确的赛事组织参数',()=>{
+ const page='https://www.geny.com/course/1704515-2026-12-13-durtal-prix-des-guilledines/';
+ const index='https://www.geny.com/programme/2026-12-13/orga/PMH';
+ for(const url of [index,page+'partants-pronostics?orga=PMH',page+'arrivee-rapports?orga=PMH'])
+  assert.equal(validateUrl(url).href,url);
+ for(const suffix of ['?orga=PMU','?orga=PMH&foo=1','?orga=PMH&orga=PMH','#PMH'])
+  assert.throws(()=>validateUrl(page+'arrivee-rapports'+suffix));
+ assert.throws(()=>validateUrl(index+'?orga=PMH'));
 });

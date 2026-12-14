@@ -2239,6 +2239,9 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
             and r.region in settings.RACE_DATA_SYNC_ENABLED_REGIONS
         ]
         routes.sort(key=lambda r: (r.tiebreak_order, r.provider, r.region))
+        from . import france_pmh
+        fallback = [r for r in routes if france_pmh.enabled(r)]
+        routes = [r for r in routes if r.provider != 'france_galop']
         all_routes = routes
         route_diagnostics = {k: v for k, v in state.get('failure_diagnostics', {}).items()
                              if k in {r.digest for r in policy.routes}}
@@ -2258,6 +2261,15 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
         if recovery.action != "unchanged":
             results.append(dict(reason=recovery.reason_code, action=recovery.action))
             routes = []
+
+        def queue_pmh_fallback(primary):
+            if (primary.provider == 'geny' and primary.parser_version == france_pmh.VERSION
+                    and len(fallback) == 1 and len(routes) == 1
+                    and france_pmh.eligible(event, now) and france_pmh.has_card(event)):
+                due = retry_not_before(fallback[0])
+                if due is None or due <= now:
+                    routes.append(fallback[0])
+
         for route in routes:
             reset_capture()
             try:
@@ -2271,6 +2283,9 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
                 )
                 if decision.action not in {'acquired', 'attached', 'replay'}:
                     raise ValueError(decision.reason_code or 'identity_not_applied')
+                if (value.get('meeting_session') == 'PMH' and value.get('result_phase') not in ('official', 'corrected')
+                        and not any(r.get('status') == 'non_runner' for r in value['roster'])):
+                    queue_pmh_fallback(route)
                 if route.digest in route_diagnostics:
                     route_diagnostics[route.digest] = {**route_diagnostics[route.digest], 'resolved_at': timezone.now().isoformat(), 'needs_attention': False}
                 results.append(
@@ -2283,6 +2298,8 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
                 from .race_collection_failures import capture_exception
                 capture_exception(exc)
                 reason = safe_code(str(exc))
+                if reason == 'not_published':
+                    queue_pmh_fallback(route)
                 previous = route_diagnostics.get(route.digest, {})
                 failed_at = max(now, timezone.now())
                 diagnostic = failure_state(previous, reason=reason, now=failed_at, parser_version=route.parser_version)

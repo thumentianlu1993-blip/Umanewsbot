@@ -13,11 +13,11 @@ def document_from_html(page, url):
     doc=dict(url=url,title=soup.title.get_text() if soup.title else '',text=soup.get_text('\n',strip=True),
         tables=[dict(rows=[[c.get_text(' ',strip=True) for c in tr.select('th,td')] for tr in t.select('tr')]) for t in soup.select('table')])
     if urlsplit(url).hostname=='www.geny.com':
-        if url.endswith('/partants-pronostics'):
+        if urlsplit(url).path.endswith('/partants-pronostics'):
             tables=[t['rows'] for t in doc['tables'] if t['rows'] and t['rows'][0][:3]==['N°','Cas.','Cheval']]
             if len(tables)!=1:raise ValueError('geny_card_table')
             doc['rows']=tables[0]
-        elif url.endswith('/arrivee-rapports'):
+        elif urlsplit(url).path.endswith('/arrivee-rapports'):
             doc['rows']=[]
             for box in soup.select('div.h-10.flex-row'):
                 children=box.find_all('div',recursive=False)
@@ -44,27 +44,49 @@ def discover_geny_url(*, event, route, now, fetcher):
     from urllib.parse import urljoin
     refs=event.source_refs or {}
     hints=[refs.get('primary','')]+refs.get('reference_urls',[])
-    hints={u.rsplit('/',1)[0] for u in hints if isinstance(u,str) and route.permits_url(u) and '/course/' in u}
+    pmh = getattr(route, 'parser_version', '') == 'france-pmh-v1'
+    hints = {geny_page_url(u, 'partants-pronostics') for u in hints
+             if isinstance(u, str) and route.permits_url(u) and '/course/' in u
+             and (pmh or not urlsplit(u).query)}
     if len(hints)==1:
-        url=next(iter(hints))+'/partants-pronostics'
+        url=next(iter(hints))
         if geny_key(url)[2]!=event.local_date.isoformat():raise ValueError('france_date_mismatch')
         return url
     index='https://www.geny.com/programme/'+event.local_date.isoformat()
-    if not route.permits_url(index):raise ValueError('source_url_rejected')
-    page=fetcher(index,route=route,now=now)
     names=event_names(event)
     courses=[n for aliases in route.venue_aliases.values() if name_key(event.racecourse) in {name_key(n) for n in aliases} for n in aliases]
     wanted={name_key(course)+key for course in courses for name in names if name for key in race_name_keys(name)}
-    matches=set()
-    for link in BeautifulSoup(str(page),'html.parser').select('a[href]'):
-        url=urljoin(index,link['href'])
-        if not route.permits_url(url):continue
-        try:key=geny_key(url)
-        except ValueError:continue
-        if key[2]==event.local_date.isoformat() and name_key(key[3]) in wanted:
-            matches.add(url.rsplit('/',1)[0]+'/partants-pronostics')
-    if len(matches)!=1:raise ValueError('source_discovery_ambiguous' if matches else 'not_published')
-    return matches.pop()
+    days = (event.local_date - now.astimezone(ZoneInfo('Europe/Paris')).date()).days
+    paths = [('', '')]
+    if pmh and -1 <= days <= 4 and wanted:
+        paths.append(('/orga/PMH', 'orga=PMH'))
+    for suffix, query in paths:
+        directory = index + suffix
+        if not route.permits_url(directory):
+            raise ValueError('source_url_rejected')
+        page = fetcher(directory, route=route, now=now)
+        matches = set()
+        for link in BeautifulSoup(str(page), 'html.parser').select('a[href]'):
+            url = urljoin(directory, link['href'])
+            if not route.permits_url(url) or urlsplit(url).query != query:
+                continue
+            try:
+                key = geny_key(url)
+            except ValueError:
+                continue
+            if key[2] == event.local_date.isoformat() and name_key(key[3]) in wanted:
+                matches.add(geny_page_url(url, 'partants-pronostics'))
+        if len(matches) > 1:
+            raise ValueError('source_discovery_ambiguous')
+        if matches:
+            return matches.pop()
+    raise ValueError('not_published')
+
+
+def geny_page_url(url, page):
+    geny_key(url)
+    parts = urlsplit(url)
+    return parts._replace(path=parts.path.rsplit('/', 1)[0] + '/' + page).geturl()
 
 
 def race_name_keys(value):
@@ -108,7 +130,7 @@ def weight(value):
 def geny_key(url):
     p = urlsplit(url)
     m = re.fullmatch(r'/course/(\d+)-(\d{4}-\d{2}-\d{2})-([^/]+)/(partants-pronostics|arrivee-rapports)',p.path)
-    if p.scheme != 'https' or p.netloc != 'www.geny.com' or p.query or p.fragment or not m:
+    if p.scheme != 'https' or p.netloc != 'www.geny.com' or p.query not in ("", "orga=PMH") or p.fragment or not m:
         raise ValueError('geny_identity_url')
     return m
 
@@ -140,7 +162,8 @@ def parse_geny_card(doc):
 
 def parse_geny_result(doc, card, *, allow_partial=False):
     key, card_key = geny_key(doc['url']),geny_key(card['url'])
-    if key.groups()[:3]!=card_key.groups()[:3]:
+    if (key.groups()[:3] != card_key.groups()[:3]
+            or urlsplit(doc['url']).query != urlsplit(card['url']).query):
         raise ValueError('geny_card_identity')
     final = 'ARRIVÉE DÉFINITIVE' in doc.get('text','').upper()
     if not final and not allow_partial:
@@ -198,6 +221,19 @@ def parse_geny_result(doc, card, *, allow_partial=False):
     return value
 
 
+def _geny_clock(doc, page, day):
+    from bs4 import BeautifulSoup
+    soup=BeautifulSoup(str(page),'html.parser')
+    tz=soup.select_one('meta[name="source-timezone"]')
+    clock=re.search(r'Départ\s*(\d{1,2})h(\d{2})',doc['text'])
+    off=''
+    if clock and tz and (int(clock[1]),int(clock[2])) != (0,0):
+        zone=tz.get('content','')
+        if zone not in ('Europe/Paris','Asia/Shanghai'):raise ValueError('geny_time_zone')
+        off=datetime(day.year,day.month,day.day,int(clock[1]),int(clock[2]),tzinfo=ZoneInfo(zone)).astimezone(ZoneInfo('Europe/Paris')).isoformat()
+    return off, tz, clock
+
+
 def parse_geny_observation(page, *, url, route, now, card_page=None):
     import hashlib
     from bs4 import BeautifulSoup
@@ -212,19 +248,30 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
     if day.isoformat()!=key[2]:raise ValueError('geny_date_identity')
     venues=[k for k,names in route.venue_aliases.items() if name_key(title[2]) in {name_key(n) for n in names}]
     if len(venues)!=1:raise ValueError('venue_unreviewed')
-    card_url=url.rsplit('/',1)[0]+'/partants-pronostics'
+    card_url = geny_page_url(url, 'partants-pronostics')
+    meeting = []
+    if urlsplit(url).query:
+        meeting = re.findall(r'\bPMH\s+C\s*(\d+)\b', text(doc['text']))
+        if route.parser_version != 'france-pmh-v1' or len(meeting) != 1:
+            raise ValueError('geny_pmh_identity')
+        if name_key(key[3]) not in {name_key(title[2]) + n for n in race_name_keys(title[1])}:
+            raise ValueError('geny_pmh_identity')
+        if card_page is not None:
+            card_text = BeautifulSoup(str(card_page), 'html.parser').get_text(' ', strip=True)
+            if re.findall(r'\bPMH\s+C\s*(\d+)\b', text(card_text)) != meeting:
+                raise ValueError('geny_card_identity')
+    off, tz, clock = _geny_clock(doc, page, day)
+    if meeting:
+        if not off:
+            raise ValueError('geny_pmh_time')
+        if card_page is not None:
+            card_off, _, _ = _geny_clock(document_from_html(card_page, card_url), card_page, day)
+            if card_off != off or datetime.fromisoformat(off) > now:
+                raise ValueError('geny_pmh_time')
     if key[4]=='arrivee-rapports':
         if card_page is None:raise ValueError('geny_card_required')
         value=parse_geny_result(doc,document_from_html(card_page,card_url),allow_partial=True)
     else:value=parse_geny_card(doc)
-    soup=BeautifulSoup(str(page),'html.parser')
-    tz=soup.select_one('meta[name="source-timezone"]')
-    clock=re.search(r'Départ\s*(\d{1,2})h(\d{2})',doc['text'])
-    off=''
-    if clock and tz and (int(clock[1]),int(clock[2])) != (0,0):
-        zone=tz.get('content','')
-        if zone not in ('Europe/Paris','Asia/Shanghai'):raise ValueError('geny_time_zone')
-        off=datetime(day.year,day.month,day.day,int(clock[1]),int(clock[2]),tzinfo=ZoneInfo(zone)).astimezone(ZoneInfo('Europe/Paris')).isoformat()
     for row in value['roster']:
         row['field_provenance']['odds_observed_at']=(getattr(page,'observed_at',None) or now).isoformat()
         if 'card_fields' in row['field_provenance']:
@@ -237,6 +284,9 @@ def parse_geny_observation(page, *, url, route, now, card_page=None):
     value['france_basic_v1'] = parse_basic(doc, identity=dict(local_date=day.isoformat(),
         external_race_id=key[1], race_name=title[1], venue=title[2]), raw_sha256=value['raw_sha256'],
         observed_at=value['fetched_at'], parser_version=route.parser_version)
+    if meeting:
+        value['meeting_session'] = 'PMH'
+        value['race_number'] = meeting[0]
     if off:
         value['time_evidence'] = dict(source_timezone=tz.get('content'),kind='scheduled_start',
             source_clock=clock[0],source_url=url,raw_sha256=value['raw_sha256'])

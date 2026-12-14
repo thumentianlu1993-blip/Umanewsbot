@@ -3,7 +3,7 @@ import re
 
 
 def france_source(source):
-    return (source.source_key, source.region_code) == ('geny', 'france')
+    return (source.source_key, source.region_code) in {('geny', 'france'), ('france_galop', 'france')}
 
 
 def result_odds(provenance):
@@ -92,3 +92,15 @@ def fill_card_gaps_locked(*, event, runner, row, source, observation, now):
         if runner.pk is not None:
             runner.save(update_fields=(*updated,'source_refs','updated_at'))
     return decisions
+
+
+def paired_arrival_refs(refs):
+    """旧版配对入库回执缺 Écart 单位，只在公开读模型补齐已复核的单位和比较对象。"""
+    if (refs.get('source_key') != 'france_galop'
+            or refs.get('manifest_sha256') != 'c5a8b8812e00ddd595b2d0856895fe45c2c5cd8c6d392cb1702b765a3343240b'
+            or refs.get('raw_sha256') != '0fca259b2bf29b794023223f78b8c24792cacf128b14599a806fbf2613729cb5'
+            or refs.get('card_sha256') != '10156859093ef84de446b80e84b9ebf42e778c0c231dab6179e4c1d088f3a7c1'
+            or refs.get('margin_basis') or refs.get('field_units') != {'carried_weight': 'kg'}):
+        return refs
+    return {**refs, 'margin_basis': 'previous_finisher',
+            'field_units': {**refs['field_units'], 'margin': 'length'}}

@@ -592,7 +592,13 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
     ).first()
     previous = seed_evidence(event, route=route)
     independent_card = None
-    if route.provider == 'us_racing':
+    if route.provider == 'france_galop':
+        from .france_pmh import official_result
+        if kind != 'result':
+            raise ValueError('source_url_rejected')
+        value = official_result(event, route, now, fetcher or fetch_source_page)
+        chain = [value['canonical_url']]
+    elif route.provider == 'us_racing':
         from .us_race_source import fetch_us_observation
         try:
             value = fetch_us_observation(event=event, route=route, now=now,
@@ -635,7 +641,10 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
         if not route.permits_url(url):
             raise ValueError("source_url_rejected")
         if route.provider == 'geny':
-            url = url.rsplit('/', 1)[0] + '/partants-pronostics'
+            from .france_sources import geny_page_url
+            if urlsplit(url).query and route.parser_version != 'france-pmh-v1':
+                raise ValueError('source_url_rejected')
+            url = geny_page_url(url, 'partants-pronostics')
             if not route.permits_url(url):raise ValueError('source_url_rejected')
         page = fetcher(url, route=route, now=now)
         chain = [url]
@@ -709,13 +718,16 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
 
         elif route.provider == 'geny':
             from .france_sources import parse_geny_observation
-            card_url = url.rsplit('/', 1)[0] + '/partants-pronostics'
+            card_url = url
             if not route.permits_url(card_url):raise ValueError('source_url_rejected')
             card_page = page if url == card_url else fetcher(card_url, route=route, now=now)
             independent_card = parse_geny_observation(card_page, url=card_url, route=route, now=now)
+            if independent_card.get('meeting_session') == 'PMH':
+                from .france_pmh import check_card
+                check_card(event, independent_card)
             if (kind == 'result' and event.local_date <= now.astimezone(ZoneInfo('Europe/Paris')).date()
                 and not (independent_card.get('off_time') and now < aware(independent_card['off_time']))):
-                result_url = url.rsplit('/', 1)[0] + '/arrivee-rapports'
+                result_url = geny_page_url(url, 'arrivee-rapports')
                 if not route.permits_url(result_url):raise ValueError('source_url_rejected')
                 if url != result_url:
                     page = fetcher(result_url, route=route, now=now)
@@ -783,13 +795,14 @@ def fetch_bound_observation(*, event, route, now, fetcher=None, kind="result", u
             verified_uk = validate_final_roster(value)
         value["roster_complete"] = bool(
             value.get("roster_complete") and
-            (((verified_incidents or verified_us or verified_uk) and not expected) or expected
+            (((verified_incidents or verified_us or verified_uk or route.provider == 'france_galop') and not expected) or expected
             and (
                 sorted(expected) == sorted(actual)
                 or (
                     independent_card is None
                     and reviewed is None
                     and source is not None
+                    and route.provider != 'france_galop'
                     and event.runners.exists()
                     and sorted(n for n, _ in expected) == sorted(n for n, _ in actual)
                 )
@@ -1028,6 +1041,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 binding=binding, enrollment=locked.enrollment
             ),
         )
+        if route.provider == 'france_galop':
+            provenance['roster_evidence'] = value['roster_evidence']
         if route.provider == 'us_racing' and value.get('us_race_metadata'):
             provenance['us_race_metadata'] = value['us_race_metadata']
             if value.get('result_source') == 'equibase':
@@ -1053,6 +1068,12 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 }
             complete_result = (value.get("result_phase") in ("official", "corrected")
                                and value.get("roster_complete") is True)
+            if route.provider == 'geny' and value.get('meeting_session') == 'PMH' and not complete_result:
+                # 领取时可能已发生退赛。身份冲突不触发 result_incomplete 的备用切换。
+                if any(row.get('status') == 'non_runner' for row in value['roster']):
+                    raise ValueError('geny_pmh_status_conflict')
+                # 临时榜不能先投影，否则会阻断备用来源的正式榜。
+                raise ValueError('result_incomplete')
             phase = value["result_phase"] if complete_result else "provisional"
             payload = dict(
                 external_race_id=value["external_race_id"],

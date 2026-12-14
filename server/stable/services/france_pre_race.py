@@ -79,6 +79,7 @@ def _complete_atomic(claim, *, payload, url, page, route, now):
             if module=='runners' else [])
         from .france_basic_fields import basic_sha
         content=canonical_sha(dict(stage=payload['stage'],source_stage=payload.get('source_stage'),items=material_items(items),
+            **({'pmh_roster': payload['pmh_roster']} if payload.get('pmh_roster') else {}),
             off_time=payload.get('off_time',''),france_basic_sha256=basic_sha(payload.get('france_basic_v1',{}))))
         admitted=module=='runners' and settings.RACE_DATA_SYNC_RACECARD_APPLY_ENABLED and 'participants.horse_name' in settings.RACE_DATA_SYNC_ENABLED_FIELDS
         if old.get('content_sha256')!=content or old.get('baseline')!=pre.baseline(event) or old.get('validated')!=admitted:
@@ -122,10 +123,17 @@ def fetch_france_pre_race(*,event,route,now,fetcher,policy=None):
                     source_refs=public_refs(r['field_provenance'])) for r in observation['roster']]
                 return url,page,dict(stage='numbered',source_stage='final_card',off_time=observation['off_time'],items=items,
                     local_date=observation['local_date'],race_name=observation['raw_names'][0],venue=venue,
+                    **({'pmh_race_number': observation['race_number']} if observation.get('meeting_session') == 'PMH' else {}),
                     external_race_id=observation['external_race_id'],france_basic_v1=observation['france_basic_v1']),geny
     url=discover_source_url(event=event,route=route,now=now,fetcher=fetcher)
     page=fetcher(url,route=route,now=now)
-    payload=parse_france_galop_document(document_from_html(page,url))
+    from . import france_pmh
+    doc = document_from_html(page, url)
+    payload = parse_france_galop_document(doc)
+    if france_pmh.enabled(route):
+        roster = france_pmh.card_evidence(doc, payload)
+        if roster:
+            payload['pmh_roster'] = roster
     payload['france_basic_v1'].update(observed_at=(getattr(page,'observed_at',None) or now).isoformat(),
         raw_sha256=getattr(page,'raw_sha256',hashlib.sha256(str(page).encode()).hexdigest()),parser_version=route.parser_version)
     validate_event_identity(payload,event,route)
