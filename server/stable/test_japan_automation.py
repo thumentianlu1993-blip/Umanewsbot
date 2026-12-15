@@ -604,3 +604,174 @@ class JraOrdinaryMeetingTests(SimpleTestCase):
             jra_pre_race_links(page,event=event)
         event.local_start_time=time(12,50)
         self.assertEqual(jra_pre_race_links(page,event=event),['https://www.jra.go.jp/JRADB/accessD.html?CNAME=pw01dde0105202605020620261108/9C'])
+
+
+@override_settings(
+    **{
+        **FLAGS,
+        'RACE_DATA_SYNC_NAR_PRE_RACE_ENABLED': True,
+        'RACE_DATA_MULTISOURCE_APPLY_ENABLED': True,
+        'RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED': True,
+        'RACE_DATA_SYNC_SCHEDULER_ENABLED': True,
+        'RACE_DATA_SYNC_LIFECYCLE_APPLY_ENABLED': True,
+        'RACE_DATA_SYNC_RESULT_APPLY_ENABLED': True,
+        'RACE_DATA_SYNC_RESULT_PUBLIC_ENABLED': True,
+        'RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED': True,
+        'RACE_DATA_SYNC_ENABLED_PROVIDERS': ('nar',),
+        'RACE_DATA_SYNC_ENABLED_REGIONS': ('japan_nar',),
+        'RACE_DATA_SYNC_ENABLED_DATA_KINDS': ('race_time', 'racecard', 'result'),
+        'RACE_DATA_SYNC_ENABLED_FIELDS': (
+            'local_start_time', 'off_time', 'timezone_name', 'participants.horse_name',
+            'participants.number', 'participants.draw', 'participants.status',
+            'participants.jockey_name', 'participants.trainer_name', 'participants.carried_weight', 'status',
+        ),
+    }
+)
+class NarExchangeCardTests(TestCase):
+    title = '第７７回 全日本２歳優駿【国際交流】JpnＩオープン'
+    card_url = 'https://www.keiba.go.jp/KeibaWeb/TodayRaceInfo/DebaTable?k_raceDate=2026/12/16&k_raceNo=11&k_babaCode=21'
+    topic = 'https://www.keiba.go.jp/dirtgraderace/2026/1216_zen-nipponnisaiyushun/racecard.html'
+    expected = [
+        ('1', '1', 'タルマエドン', '本田重 （船橋）'),
+        ('2', '2', 'ホットロッドハート', '御神訓 （大井）'),
+        ('3', '3', 'ドラゴンジョルノ', '戸崎圭 （JRA）'),
+        ('3', '4', 'アペリティーヴォ', '野畑凌 （川崎）'),
+        ('4', '5', 'ウィンターブリーズ', 'ルメー （JRA）'),
+        ('4', '6', 'ニュースタンダード', '望月洵 （愛知）'),
+        ('5', '7', 'エイシンフロイデ', '石川倭 （佐賀）'),
+        ('5', '8', 'ナイトムーブ', '矢野貴 （大井）'),
+        ('6', '9', 'プライベートセクタ', '小野楓 （大井）'),
+        ('6', '10', 'エランヴィータ', '三浦皇 （JRA）'),
+        ('7', '11', 'マルカルーカス', '幸英明 （JRA）'),
+        ('7', '12', 'ソルデイスター', '阿部龍 （大井）'),
+        ('8', '13', 'ルースアグレッシブ', '笹川翼 （大井）'),
+        ('8', '14', 'アンサラー', '桑村真 （北海道）'),
+    ]
+
+    def setUp(self):
+        from unittest.mock import patch
+        from stable import models
+        from stable.services.race_data_source_adapters import parse_multisource_policy
+        from stable.test_race_multisource_identity import policy_payload
+
+        self.now = datetime(2026, 12, 15, 11, 40, tzinfo=timezone.utc)
+        self.card = (ROOT / 'nar-kawasaki-1216.html').read_text()
+        data = policy_payload('nar', 'japan_nar', ('race_time', 'racecard', 'result'))
+        data.update(valid_from='2026-11-08T00:00:00Z', valid_until='2027-01-01T00:00:00Z')
+        data['routes'][0].update(
+            operator='nar', valid_from=data['valid_from'], valid_until=data['valid_until'],
+            allowed_hosts=['www.keiba.go.jp'], allowed_path_prefixes=['/KeibaWeb/TodayRaceInfo/', '/dirtgraderace/'],
+            venue_aliases={'nar:21': ['川崎'], 'nar:20': ['大井']}, parser_version='nar-japan-automation-v1',
+        )
+        self.policy = parse_multisource_policy(data, now=self.now)
+        for p in (patch('django.utils.timezone.now', side_effect=lambda: self.now),
+                  patch('stable.services.race_data_source_adapters.load_multisource_policy', return_value=self.policy)):
+            p.start()
+            self.addCleanup(p.stop)
+        name = '全日本2歳優駿'
+        series = models.RaceSeries.objects.create(
+            key='jp-nar-zen-nipponnisaiyushun', canonical_name_original=name,
+            country_region='japan', review_status='approved',
+        )
+        series.names.create(text=name, source_refs={'primary': self.topic}, valid_from_year=2026, valid_to_year=2026)
+        self.event = models.RaceEvent.objects.create(
+            year=2026, edition_year=2026, slug='nar-dirt-2026-1216-43', race_series=series,
+            original_name=name, chinese_name='全日本2岁优骏', country_region='japan', racecourse='川崎',
+            local_date=date(2026, 12, 16), timezone_name='Asia/Tokyo', visibility_status='published',
+            source_refs={'detail': self.topic, 'race_number': '77'},
+        )
+
+    def fetch(self, url, **kwargs):
+        return {self.topic: f'<a href="{self.card_url}">出馬表</a>', self.card_url: self.card}[url]
+
+    def discover(self):
+        from stable.services.race_data_sync_enrollment import discover_multisource_events
+
+        return discover_multisource_events(now=self.now, policy=self.policy, fetcher=self.fetch)
+
+    def test_approved_series_can_bind_before_preview(self):
+        result = self.discover()
+        self.assertEqual(result['outcomes'][0]['sources'][0]['reason'], 'acquired', result)
+        self.assertEqual(self.event.source_identities.get().external_race_id, 'nar:2026-12-16:21:11')
+
+    def test_registration_to_card_and_result_poll(self):
+        from datetime import timedelta
+        from bs4 import BeautifulSoup
+        from stable import models
+        from stable.services.nar_pre_race import discover_nar_pre_race, NAR
+        from stable.services.race_data_sync_control import claim_due_enrollments
+        from stable.services.race_data_source_adapters import run_multisource_claim
+        from stable.services.race_pre_race import baseline
+
+        def due():
+            return claim_due_enrollments(
+                now=self.now, batch_size=10, ttl_seconds=240, enabled_providers=('nar',),
+                enabled_regions=('japan_nar',), enabled_data_kinds=('race_time', 'racecard', 'result'),
+            )
+
+        path = f'/races/2026/{self.event.slug}/'
+        self.event.data_candidates.create(
+            module='runners', source_name=NAR, source_url=self.topic, fetched_at=self.now - timedelta(days=15),
+            candidate_payload={'stage': 'registration', 'items': [
+                dict(horse_name=name, horse_number='', barrier='', running_status='declared',
+                     source_refs={'selection_status': '補欠馬'})
+                for _, number, name, _ in self.expected if number in {'1', '2', '3', '5', '8', '9'}
+            ]},
+            raw_payload={NAR: dict(validated=True, stage='registration', baseline=baseline(self.event))},
+        )
+        self.assertContains(self.client.get(path), '候补', count=6)
+        out = discover_nar_pre_race(now=self.now, clock=lambda: self.now, policy=self.policy, fetcher=self.fetch)
+        self.assertEqual(out['checked'], 1, out)
+        candidate = self.event.data_candidates.latest('pk')
+        self.assertEqual(candidate.candidate_payload['stage'], 'numbered')
+        self.assertEqual(candidate.candidate_payload['off_time'], '2026-12-16T20:10:00+09:00')
+        self.assertEqual([(r['barrier'], r['horse_number'], r['horse_name'], r['jockey_name'])
+                          for r in candidate.candidate_payload['items']], self.expected)
+        self.assertNotContains(self.client.get(path), '候补')
+        out = self.discover()
+        claims = due()
+        self.assertEqual(len(claims), 1, out)
+        result = run_multisource_claim(claim=claims[0], now=self.now, fetcher=self.fetch)
+        self.assertTrue(result['processed'], result)
+        self.event.refresh_from_db()
+        off = datetime(2026, 12, 16, 11, 10, tzinfo=timezone.utc)
+        self.assertEqual(self.event.race_datetime, off)
+        self.assertEqual(str(self.event.local_start_time), '20:10:00')
+        self.assertTrue(self.event.projection_control.current_racecard_revision_id)
+        self.assertEqual(self.event.runners.count(), 14)
+        self.assertEqual(models.RaceResultObservation.objects.get(result_phase='racecard').normalized_payload['race_name'], self.title)
+        page = self.client.get(path)
+        self.assertContains(page, '19:10')
+        self.assertNotContains(page, '候补')
+        self.assertNotContains(page, '预计参赛名单')
+        rows = BeautifulSoup(page.content, 'html.parser').select('#runners tbody tr')
+        self.assertEqual([tuple(td.get_text(strip=True) for td in tr.select('td')[:4]) for tr in rows], self.expected)
+        self.assertFalse(run_multisource_claim(claim=claims[0], now=self.now, fetcher=self.fetch)['processed'])
+        self.assertEqual(self.event.runners.count(), 14)
+        checkpoint = self.event.live_tracking.provider_checkpoints.get(source_key='nar', data_kind='result')
+        self.assertEqual(checkpoint.next_poll_at, off + timedelta(minutes=3))
+        self.now = off + timedelta(minutes=2, seconds=59)
+        for refresh in due():
+            self.assertNotIn('result', refresh.data_kinds)
+            self.assertTrue(run_multisource_claim(claim=refresh, now=self.now, fetcher=self.fetch)['processed'])
+        self.now += timedelta(seconds=1)
+        result_claim, = due()
+        self.assertEqual(tuple(result_claim.data_kinds), ('result',))
+        # 正式卡仍没有本场赛果，不能拿卡上其他赛事的历史成绩填榜。
+        pending = run_multisource_claim(claim=result_claim, now=self.now, fetcher=self.fetch)
+        self.assertFalse(pending['processed'])
+        checkpoint.refresh_from_db()
+        self.assertGreater(checkpoint.next_poll_at, self.now)
+        self.assertFalse(self.event.results.exists())
+
+    def test_mismatch_rejected(self):
+        from stable.services.nar_pre_race import fetch_nar_pre_race
+
+        original = self.card
+        for old, new in [('12月16日', '12月17日'), ('川　崎', '大　井'), ('第11競走', '第10競走'),
+                         ('全日本２歳優駿', '別の競走'), ('【国際交流】', '【別条件】'),
+                         ('【国際交流】', '【国際交流】記念')]:
+            self.card = original.replace(old, new)
+            self.assertNotEqual(original, self.card)
+            with self.subTest(change=new), self.assertRaises(ValueError):
+                fetch_nar_pre_race(event=self.event, route=self.policy.routes[0], now=self.now, fetcher=self.fetch)

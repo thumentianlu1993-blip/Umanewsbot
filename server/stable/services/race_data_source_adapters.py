@@ -1448,6 +1448,11 @@ def parse_nar_observation(page, *, url, route, now):
     clean_name = re.split(r'Jpn[I123]+|G[I123]+', clean_name, maxsplit=1)[0].strip()
     if clean_name and clean_name not in value['raw_names']:
         value['raw_names'].append(clean_name)
+    # NAR 在分级赛名末尾标注交流资格。保留原题和带标签的名称，仅追加精确比对名。
+    if clean_name.endswith('【国際交流】'):
+        base_name = clean_name.removesuffix('【国際交流】').rstrip()
+        if base_name:
+            value['raw_names'].append(base_name)
     start = re.search(r"(\d{1,2}):(\d{2})\s*発走", text)
     if start:
         value["off_time"] = datetime(
