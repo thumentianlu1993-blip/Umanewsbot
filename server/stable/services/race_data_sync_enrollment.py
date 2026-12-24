@@ -2216,11 +2216,13 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
             if state.get("next_poll_at") and aware(state["next_poll_at"]) > now:
                 outcomes.append(dict(event_id=event.pk, reason="not_due"))
                 continue
-            if state.get("lease_until") and aware(state["lease_until"]) > now:
+            # 前面赛事的抓取时间不能占用本场的 90 秒租约。
+            lease_now = max(now, timezone.now())
+            if state.get("lease_until") and aware(state["lease_until"]) > lease_now:
                 outcomes.append(dict(event_id=event.pk, reason="lease_active"))
                 continue
             state.update(
-                token=token, lease_until=(now + timedelta(seconds=90)).isoformat()
+                token=token, lease_until=(lease_now + timedelta(seconds=90)).isoformat()
             )
             event.source_refs = {
                 **(event.source_refs or {}),
@@ -2276,7 +2278,7 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
                 if not settings.RACE_DATA_SYNC_ALLOW_NETWORK:
                     raise ValueError("network_disabled")
                 value = fetch_bound_observation(
-                    event=event, route=route, now=now, fetcher=fetcher
+                    event=event, route=route, now=lease_now, fetcher=fetcher
                 )
                 decision = attach_multisource_observation(
                     value, policy=policy, now=timezone.now(), discovery_token=token
@@ -2352,7 +2354,7 @@ def discover_multisource_events(*, now, policy=None, fetcher=None):
                     failure_diagnostics=route_diagnostics,
                     route_cursor=offset + len(routes),
                     last_outcomes=results,
-                    last_checked_at=now.isoformat(),
+                    last_checked_at=lease_now.isoformat(),
                 )
                 event.source_refs = {
                     **(event.source_refs or {}),

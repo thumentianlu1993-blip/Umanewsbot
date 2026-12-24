@@ -34,9 +34,16 @@ def parse_nar_nominations(page, *, event, url):
     if event.original_name not in title or str(event.local_date.year)+'年' not in title:
         raise ValueError('nar_topic_title_mismatch')
     items=[]
-    for section in soup.select('.sec_nominate'):
+    sections = soup.select('.sec_nominate')
+    for section in sections:
         heading=section.find(['h2','h3'])
         selection=heading.get_text(' ',strip=True) if heading else ''
+        # 最终预报名页仅用相邻图题标注出走予定馬，50音順本身不表示选定或候补。
+        if len(sections) == 1 and selection == '(50音順)' and heading.name == 'h3':
+            banner = section.find_previous_sibling()
+            if (banner and banner.name == 'h1' and banner.select_one('img[alt="出走予定馬"]')
+                    and len(section.select('h1, h2, h3, h4, h5, h6')) == 1 and len(section.select('table')) == 1):
+                selection = '出走予定馬'
         if not re.search('選定|出走予定|補欠|予備',selection):raise ValueError('nar_selection_unknown')
         for table in section.select('table'):
             rows=table.select('tr')

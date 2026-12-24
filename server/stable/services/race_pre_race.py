@@ -17,6 +17,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from stable import models
+from stable.race_reference_parsers.jra import jra_card_table
 from .race_data_sync_policy import calculate_next_poll_at
 
 JRA = 'jra_pre_race_v1'
@@ -284,7 +285,7 @@ _JRA_LONG_SUFFIXES = (('ステークス', 'S'), ('カップ', 'C'), ('トロフ�
 def normalize_jra_race_name(name):
     """JRA 官方名称的确定性归一：去空白与等级前缀，长后缀ステークス/カップ/トロフィー/フィリーズ转为 S/C/T/F。"""
     value = re.sub(r'\s+', '', name or '')
-    value = _JRA_GRADE_PREFIX.sub('', value)
+    value = _JRA_GRADE_PREFIX.sub('', value).removeprefix('農林水産省賞典')
     value = re.sub(r'[（(\[［](?:混合|国際|指定|特指|牝|見習騎手)[）)\]］]', '', value)
     for long, short in _JRA_LONG_SUFFIXES:
         if value.endswith(long) and len(value) > len(long):
@@ -369,16 +370,25 @@ def parse_jra_card(html, *, event, url):
     if not match or datetime(*map(int, match.groups())).date() != event.local_date or normalize_jra_race_name(title) not in names:
         raise ValueError('jra_pre_race_identity_mismatch')
     # Match the course as its own meeting component, not an arbitrary substring.
-    course = re.search(r'\d+回(.+?)\d+日', day_text)
-    if not course or course.group(1).strip() != event.racecourse:
+    meeting = re.search(r'(\d+)回(.+?)(\d+)日', day_text)
+    if not meeting or meeting[2].strip() != event.racecourse:
         raise ValueError('jra_pre_race_course_mismatch')
     if urlsplit(url).path == '/JRADB/accessT.html':
         return _parse_jra_registration(soup, header=header, event=event, url=url)
+    from .race_data_source_adapters import jra_cname_identity, _JRA_VENUE_CODES
+    key = jra_cname_identity(url)
+    number = header.select_one('.race_number img[alt]')
+    race_no = re.fullmatch(r'(\d+)レース', number['alt']) if number else None
+    if (key[7] != event.local_date.strftime('%Y%m%d') or int(key[3]) != event.local_date.year
+            or _JRA_VENUE_CODES.get(key[2]) != event.racecourse
+            or int(key[4]) != int(meeting[1]) or int(key[5]) != int(meeting[3])
+            or (number and (not race_no or int(race_no[1]) != int(key[6])))):
+        raise ValueError('jra_pre_race_identity_mismatch')
     start = re.search(r'(\d{1,2})時(\d{1,2})分', _text(header.select_one('.time')))
     if not start:
         raise ValueError('jra_pre_race_time_missing')
     off_time = datetime.combine(event.local_date, time(*map(int,start.groups())), ZoneInfo('Asia/Tokyo'))
-    table = header.find_parent('table')
+    table = jra_card_table(header)
     if table is None:
         raise ValueError('jra_pre_race_table_missing')
     rows=[]

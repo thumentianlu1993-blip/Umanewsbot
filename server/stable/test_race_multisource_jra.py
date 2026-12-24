@@ -399,6 +399,47 @@ class JraColdStartTests(TestCase):
         self.assertEqual(self.event.status, "cancelled")
         self.assertFalse(self.event.results.exists())
 
+    def _delayed_discovery(self, *, warm):
+        import hashlib
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from django.utils import timezone
+        from stable.services.race_data_sync_enrollment import discover_multisource_events
+
+        def browser(url):
+            page = self.fetch(url)
+            return dict(html=page, observed_at=timezone.now().isoformat(),
+                        raw_sha256=hashlib.sha256(page.encode()).hexdigest())
+
+        with (TemporaryDirectory() as root,
+              override_settings(RACE_DATA_RAW_ARTIFACT_ROOTS=(root,), JRA_BROWSER_URL="http://mock",
+                                RACE_DATA_RAW_MAX_UNCOMPRESSED_BYTES=8 * 1024 * 1024),
+              patch("stable.services.race_data_sync_providers.reserve_race_data_transport_capacity",
+                    return_value=SimpleNamespace(allowed=True)),
+              patch("stable.services.race_events.ensure_race_live_host_budget_floor"),
+              patch("stable.services.race_pre_race._reserve_pre_race_request",
+                    return_value=SimpleNamespace(reservation_version=1)),
+              patch("stable.services.race_events.record_race_live_host_outcome"),
+              patch("stable.services.jra_browser_transport.fetch_browser_document", side_effect=browser)):
+            if warm:
+                # 批次开始时可复用的快照，轮到本场时已经过期。
+                previous = NOW - timedelta(seconds=170)
+                with patch("django.utils.timezone.now", return_value=previous):
+                    fetch_bound_observation(event=self.event, route=self.policy.routes[0], now=previous)
+                self.calls.clear()
+            result = discover_multisource_events(now=NOW - timedelta(seconds=93 if warm else 121),
+                policy=self.policy)
+        self.assertEqual(models.RaceDataSyncEnrollment.objects.count(), 1, result)
+        self.assertEqual(self.calls, [CARD, RESULT])
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs["source_discovery_v2"]["last_checked_at"], NOW.isoformat())
+
+    def test_discovery_lease_starts_at_individual_claim(self):
+        self._delayed_discovery(warm=False)
+
+    def test_delayed_discovery_refreshes_expired_snapshots(self):
+        self._delayed_discovery(warm=True)
+
     def test_expired_discovery_lease_cannot_attach(self):
         value = fetch_bound_observation(
             event=self.event, route=self.policy.routes[0], now=NOW, fetcher=self.fetch
