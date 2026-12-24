@@ -16476,9 +16476,11 @@ class RaceEventPageMVPTests(TestCase):
         self.assertContains(response, "priority=P0&amp;region=japan&amp;page=2")
 
     def test_calendar_query_count_stays_bounded_for_initial_window(self):
+        first_day = timezone.localdate()
         for index in range(8):
+            race_day = first_day + timedelta(days=index)
             RaceEvent.objects.create(
-                year=2026,
+                year=race_day.year,
                 slug=f"race-{index}",
                 original_name=f"Race {index}",
                 chinese_name=f"测试赛事 {index}",
@@ -16486,7 +16488,7 @@ class RaceEventPageMVPTests(TestCase):
                 racecourse="东京竞马场",
                 grade_text="G1",
                 surface="turf",
-                local_date=timezone.localdate() + timedelta(days=index),
+                local_date=race_day,
                 visibility_status=RaceEventVisibility.PUBLISHED,
             )
         with CaptureQueriesContext(connection) as context:
