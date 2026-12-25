@@ -19,6 +19,52 @@ class JapanRealPageTests(SimpleTestCase):
             venue_aliases=venue, timezone='Asia/Tokyo', parser_version='test'), 'a'*64)
         return parse_nar_observation((ROOT/name).read_text(), url=url, route=route, now=NOW)
 
+    def test_jra_minister_prefix_is_exact_and_not_a_neighbouring_race(self):
+        from stable.test_race_pre_race import HTML, URL
+        event = SimpleNamespace(original_name='中山大障害', chinese_name='中山大障碍',
+            local_date=date(2026, 12, 26), racecourse='中山',
+            aliases=SimpleNamespace(values_list=lambda *a, **kw: []))
+        card = HTML.replace('9月20日', '12月26日').replace('4回中山6日', '5回中山7日').replace(
+            '15時45分', '15時00分').replace('テスト杯',
+            '農林水産省賞典 中山大障害</span><span class="race_number"><img alt="10レース">')
+        url = URL.split('=')[0] + '=pw01dde0106202605071020261226/EE'
+        parsed = parse_jra_card(card, event=event, url=url)
+        self.assertEqual(parsed['off_time'], '2026-12-26T15:00:00+09:00')
+        self.assertEqual(parsed['stage'], 'declared')
+        for bad in (card.replace('農林水産省賞典', '別の賞典'), card.replace('10レース', '11レース'),
+                    card.replace('中山大障害', '中山大障害特別'), card.replace('26日', '27日'),
+                    card.replace('5回中山', '5回阪神')):
+            with self.assertRaisesRegex(ValueError, 'mismatch'):
+                parse_jra_card(bad, event=event, url=url)
+
+        no_number = card.replace('alt="10レース"', '')
+        self.assertEqual(parse_jra_card(no_number, event=event, url=url)['stage'], 'declared')
+        for bad in (url.replace('20260507', '20250507'), url.replace('0507', '0407'),
+                    url.replace('0507', '0506'), url.replace('062026', '052026'),
+                    url.replace('20261226', '20261227')):
+            with self.assertRaisesRegex(ValueError, 'mismatch'):
+                parse_jra_card(no_number, event=event, url=bad)
+
+    def test_nar_final_preview_requires_unambiguous_heading(self):
+        from stable.services.nar_pre_race import parse_nar_nominations
+        event = SimpleNamespace(original_name='東京大賞典', local_date=date(2026, 12, 29))
+        url = 'https://www.keiba.go.jp/dirtgraderace/2026/1229_tokyodaishoten/racecard.html'
+        title = '<title>東京大賞典 2026年</title><!--<h2>補欠馬</h2>-->'
+        banner = '<h1><img alt="出走予定馬"/></h1>'
+        section = ('<section class="sec_nominate"><h3>(50音順)</h3><table>'
+                   '<tr><th>馬名</th><th>調教師</th></tr><tr><td>馬名甲</td><td>甲</td></tr>'
+                   '</table></section>')
+        value = parse_nar_nominations(title + banner + section, event=event, url=url)
+        self.assertEqual(value['stage'], 'registration')
+        row = value['items'][0]
+        self.assertEqual(row['source_refs']['selection_status'], '出走予定馬')
+        self.assertEqual(row['horse_number'], '')
+        for body in (section, banner + section * 2, banner + section.replace('50音順', '不明'),
+                     banner + '<h1>別表</h1>' + section,
+                     banner + section.replace('<h3>', '<h1>繰上の可能性があります。</h1><h3>')):
+            with self.assertRaisesRegex(ValueError, 'nar_selection_unknown'):
+                parse_nar_nominations(title + body, event=event, url=url)
+
     def test_nar_real_race_title_not_navigation_heading(self):
         value = self.nar('nar-result.html',
             'https://www.keiba.go.jp/KeibaWeb/TodayRaceInfo/RaceMarkTable?k_raceDate=2026%2F09%2F01&k_raceNo=10&k_babaCode=10',

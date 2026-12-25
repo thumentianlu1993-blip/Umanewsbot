@@ -348,7 +348,7 @@ class JraNameNormalizationTests(TestCase):
 
     SIRIUS_URL = 'https://www.jra.go.jp/JRADB/accessD.html?CNAME=pw01dde0109202604081120260920/08'
     SIRIUS_HTML = ('<html><body><h1>出馬表</h1><table><caption><div class="race_header">'
-        '<div class="date">2026年9月20日（日曜）3回阪神6日</div><div class="time">発走時刻：15時35分</div>'
+        '<div class="date">2026年9月20日（日曜）4回阪神8日</div><div class="time">発走時刻：15時35分</div>'
         '<span class="race_name">シリウスステークス</span></div></caption>'
         '<tbody><tr><td class="waku"></td><td class="num"></td><td class="horse"><div class="name">'
         '<a href="/horse/1">テスト馬</a></div><p class="trainer">調教師</p></td>'
