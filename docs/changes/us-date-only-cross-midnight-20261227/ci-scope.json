@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "base_sha": "cd61dad7a4baee131598fdcf44135b57d1ed67d8",
+  "reason": "原提交 f3fb636b9 已通过全量 7946 项。复审修正仅涉及首页日期标签、七天窗口和测试时间，保留原影响域及规则工具链验证，不重复全量。",
+  "domains": [
+    "five_region_race_governance",
+    "france_race_automation",
+    "horse_page",
+    "infrastructure",
+    "module:stable.test_c027_public_time_sqlite",
+    "module:stable.test_historical_race_calendar_integrity",
+    "module:stable.test_hkjc_horse_name_policy",
+    "module:stable.test_multiregion_rollout_change",
+    "module:stable.test_public_new_regions",
+    "module:stable.test_public_term_consistency",
+    "module:stable.test_race_calendar_default_date_window",
+    "module:stable.test_race_calendar_responsive_ui",
+    "module:stable.test_race_information_display",
+    "module:stable.test_race_information_display_pages",
+    "module:stable.test_race_news_exposure",
+    "module:stable.test_race_public_time",
+    "module:stable.test_race_section_gaps",
+    "module:stable.tests_legacy",
+    "news_quality",
+    "public_probe_orm_loader",
+    "race_priority_lifecycle",
+    "race_results",
+    "us_source_collection"
+  ],
+  "changes": [
+    {
+      "path": "docs/changes/us-date-only-cross-midnight-20261227/validation.md",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "ea30472671b55ddbd3deb99e61ddd8a0d165526e27f2e175d4b87dd18b480aca",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_public_time.py",
+      "status": "modified",
+      "before_hash": "5cf1737d04397de1dbe99fc9bd6841409b3c1d6d04f0049d581b906b7ec709bc",
+      "after_hash": "24abf7ae718f1a66c7ff4db31b12fe118ee0b7253f116652fc6d542beb98a403",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/test_five_region_race_governance.py",
+      "status": "modified",
+      "before_hash": "4dd1f0cf8aff7f73a7bb1173450250671260a31b28cbd079e41790ce47789306",
+      "after_hash": "9f5a09e2c6c62afbc412f7dba80da4b69fbf8acfccfa2d99048276d24355c47a",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/test_race_section_gaps.py",
+      "status": "modified",
+      "before_hash": "2a10cc91dbf7f858abbdb2b7a988cec053466c6aaf7b6d2824a2045127f166e6",
+      "after_hash": "96ec54013d78e468a5e60bc92ca3e32c01da2b47372fa6e33db3a41881266315",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/views.py",
+      "status": "modified",
+      "before_hash": "753ffe59be1721ff2ce8dae24bfffdd6b1c33fbfb09d59f8fdbd375afa016d14",
+      "after_hash": "bac862526918366c13a74a99818bc973e58b439e8f8fbabc845a718fee6a4a86",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "tools/test_impact/rules.json",
+      "status": "modified",
+      "before_hash": "7ad3beac8d7c58f6bbd0b5cc30645e398e4d2aba999564b2a059f10d784844a0",
+      "after_hash": "9a7b3c37cfd338c7f49f7ea092c473ac2c0c6871f4d9584200c9c7b2d3776719",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    }
+  ]
+}

@@ -3297,7 +3297,7 @@ def _public_race_status_label(event: RaceEvent, today, winner=None, *, now=None)
 
 
 def _public_today_races() -> tuple[list[dict], bool]:
-    """首页近期赛事：北京今天及后六天，最多四场，不回填远期。"""
+    """首页近期赛事：有时刻按北京日，仅有日期按当地日，含当天及后六天，最多四场，不回填远期。"""
     now = timezone.now()
     today = now.astimezone(BEIJING).date()
     base = annotate_public_time(_with_winner_evidence(RaceEvent.objects.filter(public_race_q()))).filter(
@@ -3305,8 +3305,9 @@ def _public_today_races() -> tuple[list[dict], bool]:
         public_date__isnull=False,
     ).exclude(canonical_product_links__is_active=True).filter(divisions__isnull=True)
     events = list(
-        base.filter(public_date__lte=today + timedelta(days=6)).filter(
-            Q(public_date__gte=today) | date_only_not_passed(now)
+        base.filter(
+            Q(public_instant__isnull=False, public_date__range=(today, today + timedelta(days=6)))
+            | date_only_not_passed(now, within_week=True)
         ).order_by("public_date", F("public_start_time").asc(nulls_last=True), "id"
         )[:PUBLIC_TODAY_RACE_LIMIT]
     )
@@ -3341,7 +3342,9 @@ def _public_today_races() -> tuple[list[dict], bool]:
             "event": event,
             "winner": winners.get(event.pk, ""),
             "status_label": _public_race_status_label(event, today, winners.get(event.pk), now=now),
-            "date_label": _race_date_label(event, today),
+            "date_label": _race_date_label(
+                event, today if public_time(event).instant else source_today(now, event.timezone_name)
+            ),
             "clock_known": public_time(event).clock is not None,
             "date_only": public_time(event).instant is None,
         }

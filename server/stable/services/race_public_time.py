@@ -1,7 +1,7 @@
 """公开北京日期/赛时合同：不修改来源身份时间，不推断缺失时区。"""
 from dataclasses import dataclass
 from contextvars import ContextVar
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import connections
 from django.db.models import Case, When, F, Func, DateTimeField, DateField, Q, Value
@@ -122,9 +122,13 @@ class _SourceToday(Func):
         return super().as_sql(compiler, connection, function='umanews_source_today', **extra_context)
 
 
-def date_only_not_passed(now):
+def date_only_not_passed(now, *, within_week=False):
     """仅 date-only 记录适用；不生成任何推测的开跑时刻。"""
-    return Q(public_instant__isnull=True, public_date__gte=_SourceToday(Value(now), F('timezone_name')))
+    today = _SourceToday(Value(now), F('timezone_name'))
+    window = Q(public_instant__isnull=True, public_date__gte=today)
+    if within_week:
+        window &= Q(public_date__lte=today + timedelta(days=6))
+    return window
 
 
 class _PublicInstant(Func):

@@ -119,7 +119,7 @@ class DateOnlyCrossMidnightTests(TestCase):
 
     def make(self, slug, zone, day=None, **kwargs):
         return models.RaceEvent.objects.create(
-            year=2026, slug=slug, chinese_name=slug, original_name=slug,
+            year=(day or self.day).year, slug=slug, chinese_name=slug, original_name=slug,
             country_region='united_states', timezone_name=zone,
             local_date=day or self.day, visibility_status='published',
             status='scheduled', priority='P1', **kwargs,
@@ -180,3 +180,26 @@ class DateOnlyCrossMidnightTests(TestCase):
         self.assertEqual(_public_race_status_label(timed, self.day, now=self.now), '今天')
         self.assertEqual(_public_race_status_label(timed, self.day, now=timed.race_datetime + timedelta(minutes=31)),
                          '赛期已过，资料待补')
+
+    def test_home_uses_the_same_venue_day_for_both_labels_and_week_bounds(self):
+        from stable.views import _public_today_races
+        zone = 'America/New_York'
+        tomorrow = self.make('tomorrow', zone, self.day + timedelta(days=1))
+        last = self.make('last', zone, self.day + timedelta(days=6))
+        self.make('outside', zone, self.day + timedelta(days=7))
+        with patch('django.utils.timezone.now', return_value=self.now):
+            entries, _ = _public_today_races()
+        self.assertEqual([row['event'] for row in entries], [tomorrow, last])
+        self.assertEqual(entries[0]['date_label'], '明天')
+        self.assertEqual(entries[0]['status_label'], '明天（当地）')
+
+    def test_home_drops_past_tokyo_day_but_keeps_timed_beijing_day(self):
+        from stable.views import _public_today_races
+        now = datetime(2026, 12, 26, 15, 30, tzinfo=tz.utc)
+        self.make('expired', 'Asia/Tokyo')
+        timed = self.make('timed', 'Asia/Tokyo', self.day + timedelta(days=1),
+                          race_datetime=now + timedelta(minutes=5))
+        with patch('django.utils.timezone.now', return_value=now):
+            entries, _ = _public_today_races()
+        self.assertEqual([row['event'] for row in entries], [timed])
+        self.assertEqual(entries[0]['date_label'], '今天')
