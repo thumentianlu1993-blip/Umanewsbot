@@ -1964,6 +1964,9 @@
     "docs/changes/us-race-automation/equibase-result-evidence.json": [
       "us_source_collection"
     ],
+    "docs/changes/us-date-only-cross-midnight-20261227/ci-scope.json": [
+      "module:stable.test_race_section_gaps"
+    ],
     "docs/changes/us-race-automation/ci-scope-equibase-339.json": [
       "us_source_collection"
     ],
@@ -2126,6 +2129,12 @@
         "horse_page",
         "module:stable.test_race_calendar_default_date_window"
       ],
+      "_upcoming_race_queryset": [
+        "module:stable.tests_legacy",
+        "module:stable.test_race_public_time",
+        "module:stable.test_race_section_gaps",
+        "module:stable.test_race_calendar_default_date_window"
+      ],
       "_public_today_races": [
         "module:stable.tests_legacy",
         "module:stable.test_race_information_display_pages",
@@ -2235,6 +2244,7 @@
     "server/stable/views.py"
   ],
   "reviewed_change_scopes": [
+    "docs/changes/us-date-only-cross-midnight-20261227/ci-scope.json",
     "docs/changes/japan-race-automation/ci-scope.json",
     "docs/changes/japan-race-public-fields/ci-scope.json",
     "docs/changes/hkjc-horse-name-display/ci-scope.json",

@@ -111,3 +111,95 @@ class CalendarFilterTests(TestCase):
                 with patch('django.utils.timezone.now', return_value=NOW):
                     response = self.client.get(event.public_path)
                 self.assertContains(response, f'<span>状态</span><b>{label}</b>', html=True)
+
+
+class DateOnlyCrossMidnightTests(TestCase):
+    now = datetime(2026, 12, 26, 16, 40, tzinfo=tz.utc)
+    day = date(2026, 12, 26)
+
+    def make(self, slug, zone, day=None, **kwargs):
+        return models.RaceEvent.objects.create(
+            year=(day or self.day).year, slug=slug, chinese_name=slug, original_name=slug,
+            country_region='united_states', timezone_name=zone,
+            local_date=day or self.day, visibility_status='published',
+            status='scheduled', priority='P1', **kwargs,
+        )
+
+    def test_date_only_status_uses_venue_day_not_beijing_rollover(self):
+        for zone in ('America/New_York', 'America/Los_Angeles'):
+            with self.subTest(zone=zone):
+                event = self.make(zone.split('/')[-1], zone)
+                self.assertEqual(_public_race_status_label(event, self.day, now=self.now), '今天（当地）')
+                self.assertEqual(event.public_time_label, '北京时间待定')
+                next_local_day = datetime(2026, 12, 27, 8, tzinfo=tz.utc)
+                self.assertEqual(_public_race_status_label(event, self.day, now=next_local_day), '赛期已过，资料待补')
+                event.refresh_from_db()
+                self.assertIsNone(event.race_datetime)
+                self.assertIsNone(event.local_start_time)
+
+    def test_date_only_status_uses_venue_day_when_venue_is_ahead(self):
+        event = self.make('ahead', 'Asia/Tokyo')
+        now = datetime(2026, 12, 26, 15, 30, tzinfo=tz.utc)
+        self.assertEqual(_public_race_status_label(event, self.day, now=now), '赛期已过，资料待补')
+
+    def test_upcoming_filter_agrees_with_local_date_only_status(self):
+        from stable.views import _upcoming_race_queryset
+        ny = self.make('ny', 'America/New_York')
+        la = self.make('la', 'America/Los_Angeles')
+        old = self.make('old', 'Asia/Tokyo')
+        future = self.make('future', 'America/New_York', date(2026, 12, 28))
+        self.assertEqual(set(_upcoming_race_queryset(models.RaceEvent.objects.all(), self.now).values_list('pk', flat=True)),
+                         {ny.pk, la.pk, future.pk})
+        self.assertNotEqual(old.pk, ny.pk)
+
+    def test_public_detail_and_upcoming_calendar_show_cross_midnight_date_only(self):
+        event = self.make('cross-midnight-public', 'America/New_York')
+        with patch('django.utils.timezone.now', return_value=self.now):
+            self.assertContains(self.client.get(event.public_path), '<span>状态</span><b>今天（当地）</b>', html=True)
+            response = self.client.get('/races/?tab=all&when=upcoming&region=united_states')
+            self.assertContains(response, event.chinese_name)
+            self.assertContains(response, '今天（当地）')
+
+    def test_home_and_next_race_keep_local_same_day(self):
+        from stable.views import _public_today_races, _public_next_key_race
+        event = self.make('home-cross-midnight', 'America/Los_Angeles')
+        with patch('django.utils.timezone.now', return_value=self.now):
+            entries, _ = _public_today_races()
+            self.assertIn(event.pk, [entry['event'].pk for entry in entries])
+            next_race = _public_next_key_race()
+            self.assertIsNotNone(next_race)
+            self.assertEqual(next_race.pk, event.pk)
+
+    def test_dated_status_and_us_polling_are_not_shifted(self):
+        from stable.services.race_data_sync_control import calculate_multisource_next_poll
+        date_only = self.make('poll', 'America/New_York')
+        expected = self.now + timedelta(minutes=5)
+        for kind in ('race_time', 'racecard', 'result'):
+            self.assertEqual(calculate_multisource_next_poll(event=date_only, kind=kind, now=self.now), expected)
+        timed = self.make('timed', 'America/New_York', race_datetime=datetime(2026, 12, 26, 18, 8, tzinfo=tz.utc))
+        self.assertEqual(_public_race_status_label(timed, self.day, now=self.now), '今天')
+        self.assertEqual(_public_race_status_label(timed, self.day, now=timed.race_datetime + timedelta(minutes=31)),
+                         '赛期已过，资料待补')
+
+    def test_home_uses_the_same_venue_day_for_both_labels_and_week_bounds(self):
+        from stable.views import _public_today_races
+        zone = 'America/New_York'
+        tomorrow = self.make('tomorrow', zone, self.day + timedelta(days=1))
+        last = self.make('last', zone, self.day + timedelta(days=6))
+        self.make('outside', zone, self.day + timedelta(days=7))
+        with patch('django.utils.timezone.now', return_value=self.now):
+            entries, _ = _public_today_races()
+        self.assertEqual([row['event'] for row in entries], [tomorrow, last])
+        self.assertEqual(entries[0]['date_label'], '明天')
+        self.assertEqual(entries[0]['status_label'], '明天（当地）')
+
+    def test_home_drops_past_tokyo_day_but_keeps_timed_beijing_day(self):
+        from stable.views import _public_today_races
+        now = datetime(2026, 12, 26, 15, 30, tzinfo=tz.utc)
+        self.make('expired', 'Asia/Tokyo')
+        timed = self.make('timed', 'Asia/Tokyo', self.day + timedelta(days=1),
+                          race_datetime=now + timedelta(minutes=5))
+        with patch('django.utils.timezone.now', return_value=now):
+            entries, _ = _public_today_races()
+        self.assertEqual([row['event'] for row in entries], [timed])
+        self.assertEqual(entries[0]['date_label'], '今天')

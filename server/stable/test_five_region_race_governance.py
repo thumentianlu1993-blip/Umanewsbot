@@ -1,5 +1,6 @@
 """公开赛事五地区边界：关联入口、分页与缓存均在过滤后计算。"""
-from datetime import date
+from datetime import date, datetime, time
+from unittest.mock import patch
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -52,9 +53,11 @@ class FiveRegionPublicTests(TestCase):
     def test_homepage_and_focus_filter_before_limits(self):
         hidden = [self.event('ireland') for _ in range(5)]
         allowed = self.event('japan')
-        rows, _ = views._public_today_races()
-        self.assertEqual([r['event'].pk for r in rows], [allowed.pk])
-        self.assertEqual(views._public_next_key_race(), allowed)
+        noon = datetime.combine(self.today, time(12), tzinfo=views.BEIJING)
+        with patch('django.utils.timezone.now', return_value=noon):
+            rows, _ = views._public_today_races()
+            self.assertEqual([r['event'].pk for r in rows], [allowed.pk])
+            self.assertEqual(views._public_next_key_race(), allowed)
         for events in (None, [*hidden, allowed]):
             self.assertEqual([e.pk for e in views._public_weekly_focus_events(events=events, today=self.today)], [allowed.pk])
 
