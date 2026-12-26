@@ -1,6 +1,6 @@
 from __future__ import annotations
 from .services.race_public_scope import PUBLIC_RACE_REGIONS, public_race_q, is_public_race, public_career_records
-from .services.race_public_time import annotate_public_time, public_time, BEIJING
+from .services.race_public_time import annotate_public_time, date_only_not_passed, public_time, source_today, BEIJING
 
 import json
 import math
@@ -3227,7 +3227,7 @@ def _race_time_label(event):
 def _upcoming_race_queryset(queryset, now):
     queryset = annotate_public_time(queryset)
     return queryset.filter(status=RaceEventStatus.SCHEDULED).filter(
-        Q(public_instant__gt=now) | Q(public_instant__isnull=True, public_date__gte=now.astimezone(BEIJING).date()))
+        Q(public_instant__gt=now) | date_only_not_passed(now))
 
 
 def _finished_race_queryset(queryset, now):
@@ -3266,6 +3266,8 @@ def _public_race_status_label(event: RaceEvent, today, winner=None, *, now=None)
     now = now or timezone.now()
     stamp = public_time(event)
     today = now.astimezone(BEIJING).date()
+    # 精确时刻按北京日期；只有当地赛日时，不把当地日期误当北京日期。
+    reference_day = source_today(now, event.timezone_name) if stamp.instant is None and stamp.day else today
     if event.status in {RaceEventStatus.SCHEDULED, RaceEventStatus.RUNNING}:
         source_day_passed = False
         if not stamp.day and event.local_date and event.timezone_name:
@@ -3273,7 +3275,7 @@ def _public_race_status_label(event: RaceEvent, today, winner=None, *, now=None)
                 source_day_passed = event.local_date < now.astimezone(ZoneInfo(event.timezone_name)).date()
             except (ValueError, KeyError):
                 pass
-        if source_day_passed or (stamp.instant and now > stamp.instant + timedelta(minutes=30)) or (not stamp.instant and stamp.day and stamp.day < today):
+        if source_day_passed or (stamp.instant and now > stamp.instant + timedelta(minutes=30)) or (not stamp.instant and stamp.day and stamp.day < reference_day):
             return "赛期已过，资料待补"
     if event.status == RaceEventStatus.RUNNING:
         return "进行中"
@@ -3281,15 +3283,16 @@ def _public_race_status_label(event: RaceEvent, today, winner=None, *, now=None)
         return "延期"
     if event.status == RaceEventStatus.CANCELLED:
         return "取消"
-    if public_time(event).day is None:
+    if stamp.day is None:
         return "日期待定"
-    days = (public_time(event).day - today).days
+    days = (stamp.day - reference_day).days
+    suffix = "（当地）" if reference_day != today else ""
     if days == 0:
-        return "今天"
+        return "今天" + suffix
     if days == 1:
-        return "明天"
+        return "明天" + suffix
     if days > 1:
-        return f"{days}天后"
+        return f"{days}天后" + suffix
     return "赛期已过，资料待补"
 
 
@@ -3302,8 +3305,9 @@ def _public_today_races() -> tuple[list[dict], bool]:
         public_date__isnull=False,
     ).exclude(canonical_product_links__is_active=True).filter(divisions__isnull=True)
     events = list(
-        base.filter(public_date__gte=today, public_date__lte=today + timedelta(days=6)).order_by(
-            "public_date", F("public_start_time").asc(nulls_last=True), "id"
+        base.filter(public_date__lte=today + timedelta(days=6)).filter(
+            Q(public_date__gte=today) | date_only_not_passed(now)
+        ).order_by("public_date", F("public_start_time").asc(nulls_last=True), "id"
         )[:PUBLIC_TODAY_RACE_LIMIT]
     )
     is_fallback = False
@@ -3348,16 +3352,15 @@ def _public_today_races() -> tuple[list[dict], bool]:
 
 def _public_next_key_race():
     """右栏"即将开赛"模块：最近一场公开重点赛事。"""
-    today = timezone.localdate(timezone=BEIJING)
+    now = timezone.now()
     queryset = annotate_public_time(_with_winner_evidence(RaceEvent.objects.filter(public_race_q()))).filter(
         visibility_status=RaceEventVisibility.PUBLISHED,
         public_date__isnull=False,
-        public_date__gte=today,
     ).exclude(canonical_product_links__is_active=True).filter(divisions__isnull=True).filter(
         Q(priority__in=[RaceEventPriority.P0, RaceEventPriority.P1])
         | Q(is_featured=True)
     )
-    event = _upcoming_race_queryset(queryset, timezone.now()).order_by("public_date", "public_start_time", "id").first()
+    event = _upcoming_race_queryset(queryset, now).order_by("public_date", "public_start_time", "id").first()
     if event:
         event.public_time_label = _race_time_label(event)
     return event

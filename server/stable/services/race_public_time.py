@@ -4,7 +4,7 @@ from contextvars import ContextVar
 from datetime import date, datetime, time, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import connections
-from django.db.models import Case, When, F, Func, DateTimeField, DateField
+from django.db.models import Case, When, F, Func, DateTimeField, DateField, Q, Value
 from django.db.models.functions import Coalesce, TruncDate, TruncTime
 from django.db.models.sql import Query
 from django.db.models.sql.compiler import SQLCompiler
@@ -84,6 +84,47 @@ def public_time(obj):
         return PublicTime(instant.astimezone(timezone.utc),bj.date(),bj.time(),"normalized")
     except (ValueError,TypeError,ZoneInfoNotFoundError):
         return PublicTime(reason="invalid_datetime")
+
+
+def source_today(now, zone_name):
+    """赛日缺开跑时刻时，按赛事举办地日期判断；未知时区保留旧北京日期回退。"""
+    try:
+        return now.astimezone(ZoneInfo(zone_name)).date()
+    except (ValueError, KeyError, TypeError):
+        return now.astimezone(BEIJING).date()
+
+
+class _SourceToday(Func):
+    output_field = DateField()
+    arity = 2
+
+    def as_postgresql(self, compiler, connection, **extra_context):
+        (instant, params), (zone, zone_params) = [
+            compiler.compile(e) for e in self.source_expressions
+        ]
+        if zone_params:
+            raise ValueError('source_today_requires_zone_column')
+        scope = _timezone_scope.get()
+        if scope is not None:
+            scope["used"] = True
+        directory = _TIMEZONE_CTE if scope is not None else 'pg_timezone_names'
+        safe_zone = f"CASE WHEN {zone} IN (SELECT name FROM {directory}) THEN {zone} ELSE 'Asia/Shanghai' END"
+        return f"(({instant}::timestamptz AT TIME ZONE ({safe_zone}))::date)", params
+
+    def as_sqlite(self, compiler, connection, **extra_context):
+        def convert(instant, zone):
+            instant = datetime.fromisoformat(instant)
+            if instant.tzinfo is None:
+                instant = instant.replace(tzinfo=timezone.utc)
+            return source_today(instant, zone).isoformat()
+        connection.ensure_connection()
+        connection.connection.create_function('umanews_source_today', 2, convert, deterministic=True)
+        return super().as_sql(compiler, connection, function='umanews_source_today', **extra_context)
+
+
+def date_only_not_passed(now):
+    """仅 date-only 记录适用；不生成任何推测的开跑时刻。"""
+    return Q(public_instant__isnull=True, public_date__gte=_SourceToday(Value(now), F('timezone_name')))
 
 
 class _PublicInstant(Func):
