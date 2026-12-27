@@ -175,7 +175,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         if reason not in availability:
             return None
         number = failure.get("resolved_number")
-        if belmont and (stage != "supplement" or not number or not failure.get("chart_listed")):
+        if belmont and (stage != "supplement" or not number or not failure.get("nyra_eligible")):
             return None
         if expected_number and number and number != expected_number:
             raise ValueError("us_observation_identity")

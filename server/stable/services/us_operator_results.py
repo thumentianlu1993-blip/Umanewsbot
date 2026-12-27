@@ -329,6 +329,10 @@ def check_catalogue(target, result):
         raise ValueError("us_calendar_source_conflict")
 
 
+def belmont_time_matches(off, actual):
+    return datetime.fromisoformat(off).replace(second=0, microsecond=0) == actual
+
+
 def belmont_documents(store, day, target, number):
     """DRF 已按赛名选出场次后，才核对 NYRA 同日赛卡和终榜。不猜测退赛和并列。"""
     from .us_prerace_documents import parse_nyra_card
@@ -355,19 +359,21 @@ def belmont_documents(store, day, target, number):
         )
         require(
             not re.search(
-                r"\b(?:SCR|scratched|dead[- ]heat\w*|DQ|disqualif\w*|inquiry|objection|amended|corrected)\b",
+                r"\b(?:SCR|scratched|dead[- ]heat\w*|DQ|disqualif\w*|inquiry|objection|amended|corrected|"
+                r"un[- ]?official|provisional|preliminary|(?:not(?: yet)?|non)[- ](?:official|final)|"
+                r"revised|cancel(?:led|ed|lation)|void(?:ed)?|no[- ]contest|abandoned)\b",
                 body,
                 re.I,
             )
         )
-        distance, surface, clock, name, grade = one(
+        distance, surface, going, clock, name, grade = one(
             re.findall(
-                r"(\d+(?: \d+/\d+)?M) (Tapeta|Dirt|Turf) \w+ (\d+:\d\d[ap]) at Belmont Park (.+? Stakes) \((G[123])\)",
+                r"(\d+(?: \d+/\d+)?[MF]) (Tapeta|Dirt|Turf) (\w+) (\d+:\d\d[ap]) at Belmont Park (.+? Stakes) \((G[123])\)",
                 body,
             )
         )
         require(grade == target["grade"] and title(name) == title(target["race_name"]))
-        require(sum(map(Fraction, distance[:-1].split())) * 8 == Fraction(target["distance_raw"]))
+        require(sum(map(Fraction, distance[:-1].split())) * (8 if distance[-1] == "M" else 1) == Fraction(target["distance_raw"]))
         clocks.append(
             (
                 surface,
@@ -377,6 +383,7 @@ def belmont_documents(store, day, target, number):
             )
         )
     require(clocks[0][0] == clocks[1][0])
+    kind = {"Tapeta": "synthetic", "Dirt": "dirt", "Turf": "turf"}[surface]
     card = parse_nyra_card(docs["schedule"]["body"], identity)
     require(card["active_count"] == card["declared_count"] and card["off_time"] == clocks[0][1].isoformat())
     table = soup.select_one("table")
@@ -399,7 +406,7 @@ def belmont_documents(store, day, target, number):
         )
         for r in card["runners"]
     ]
-    return docs, entries, [n for n, _ in order], clocks[0][1], clocks[1][1]
+    return docs, entries, [n for n, _ in order], clocks[0][1], clocks[1][1], kind, going
 
 
 def operator_result(store, event, target, expected_number, current=None):
@@ -418,7 +425,9 @@ def operator_result(store, event, target, expected_number, current=None):
     archive = store.fetcher if isinstance(store.fetcher, OperatorArchive) else None
     if track == "BEL":
         require(not archive and store.route.timezone == "America/New_York")
-        docs, entries, full_order, scheduled, actual = belmont_documents(store, day, target, expected_number)
+        docs, entries, full_order, scheduled, actual, kind, going = belmont_documents(
+            store, day, target, expected_number
+        )
         n, top, scratches, official_names = int(expected_number), full_order[:4], {}, None
         card = docs["schedule"]
     else:
@@ -471,8 +480,11 @@ def operator_result(store, event, target, expected_number, current=None):
         )
     )
     result = reconcile(chart, entries, top, scratches, official_names, full_order=full_order)
+    if full_order:
+        require(going.casefold() == chart["going"].casefold())
+        result["surface"] = kind
     off = chart_actual_time(chart["off_time_raw"], scheduled=scheduled.isoformat(), identity=identity)
-    require(off and (not full_order or datetime.fromisoformat(off) == actual))
+    require(off and (not full_order or belmont_time_matches(off, actual)))
     check_catalogue(target, result)
     if current:
         if (
@@ -512,6 +524,8 @@ def operator_result(store, event, target, expected_number, current=None):
         now=store.now if archive else timezone.now(),
         operator_archive=archive,
     )
+    if full_order:
+        value["us_race_metadata"]["field_sources"]["surface"] = sources["nyra_result"]
     if time_conflict:
         if (event.source_refs.get("us_race_metadata") or {}).get("winning_time"):
             raise ValueError("us_winning_time_conflict")

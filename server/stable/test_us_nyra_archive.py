@@ -242,11 +242,19 @@ class NyraArchiveTests(TestCase):
             def check():
                 return belmont_documents(store, self.event.local_date, self.target, "5")
 
+            self.target["surface_raw"] = "T"  # 官方已经转至 Tapeta
             self.assertEqual(check()[2], list("6572134"))
+            self.assertEqual(check()[-2:], ("synthetic", "Fast"))
+            with patch.dict(self.docs, {u:self.docs[u].replace(b"1 3/16M", b"7F")
+                                        for u in (self.card, self.result)}), patch.dict(self.target, distance_raw="7"):
+                self.assertEqual(check()[2], list("6572134"))
             original = self.docs[self.result]
             for before, after in [(b"Race 5", b"Race 6"), (b"December 26", b"December 25"),
                                   (b"Horse4", b"Horse3"), (b"Example Stakes", b"Other Stakes"),
-                                  (b"Favorite", b"Inquiry")]:
+                                  (b"Favorite", b"Inquiry"), (b"Favorite", b"Unofficial Results"),
+                                  (b"Favorite", b"REVISED RESULTS - NO CONTEST"),
+                                  (b"Favorite", b"Results Not Final"), (b"Favorite", b"Race Voided"),
+                                  (b"Favorite", b"Cancelled"), (b"Favorite", b"Provisional"), (b"Tapeta", b"Dirt")]:
                 self.docs[self.result] = original.replace(before, after)
                 with self.assertRaises(ValueError):
                     check()
@@ -271,3 +279,23 @@ class NyraArchiveTests(TestCase):
         chart["runners"][-1]["placing"] = 5
         with self.assertRaises(ValueError):
             check(list("12345"))
+
+    def test_belmont_ineligible_charts_do_not_trigger_requests(self):
+        from stable.services.us_flat_collection import nyra_chart_eligible
+        row = dict(placing=1, finish_position=1, status="finished", dead_heat=False, demotion_marker=False)
+        chart = dict(scratches=[], correction_marker="", runners=[
+            dict(row, placing=i, finish_position=i) for i in range(1, 7)])
+        self.assertTrue(nyra_chart_eligible(chart))
+        self.assertFalse(nyra_chart_eligible(dict(chart, scratches=["Extra"])))
+        self.assertFalse(nyra_chart_eligible(dict(chart, correction_marker="REVISED CHART")))
+        for field in ("dead_heat", "demotion_marker"):
+            with patch.dict(chart["runners"][0], {field:True}):
+                self.assertFalse(nyra_chart_eligible(chart))
+        with patch.dict(chart["runners"][-1], status="did_not_finish", placing=None, finish_position=None):
+            self.assertTrue(nyra_chart_eligible(chart))
+
+    def test_belmont_time_keeps_drf_seconds(self):
+        from stable.services.us_operator_results import belmont_time_matches
+        actual = datetime.fromisoformat("2026-12-26T15:45:00-05:00")
+        self.assertTrue(belmont_time_matches("2026-12-26T15:45:12-05:00", actual))
+        self.assertFalse(belmont_time_matches("2026-12-26T15:44:59-05:00", actual))
