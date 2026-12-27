@@ -217,3 +217,57 @@ class NyraArchiveTests(TestCase):
             with self.subTest(wrong=wrong), patch.dict(self.review, wrong):
                 with self.assertRaisesRegex(ValueError, "nyra"):
                     execute(*self.packet(), now=NOW)
+
+    def test_belmont_automatic_url_requires_approved_shape_and_switch(self):
+        from stable.services.us_prerelease_collection import prerelease_url_allowed
+
+        with override_settings(RACE_DATA_SYNC_US_NYRA_RESULTS_ENABLED=False):
+            self.assertFalse(prerelease_url_allowed(self.result))
+        with override_settings(RACE_DATA_SYNC_US_NYRA_RESULTS_ENABLED=True):
+            self.assertTrue(prerelease_url_allowed(self.result))
+            self.assertTrue(prerelease_url_allowed(self.card))
+            for bad in (self.result + "&race=6", self.result.replace("limit=results", "limit=entries"),
+                        self.result.replace("belmont", "saratoga"), self.result.replace("race=5", "race=0")):
+                self.assertFalse(prerelease_url_allowed(bad))
+
+    def test_belmont_chart_needs_independent_entire_nyra_order(self):
+        from types import SimpleNamespace
+        from stable.services.us_operator_results import belmont_documents
+
+        card = dict(active_count=7, declared_count=7, off_time="2026-12-26T13:12:00-05:00",
+                    runners=[dict(program_number=n, horse_name="Horse"+n, jockey_name="J"+n, trainer_name="T"+n)
+                             for n in "1234567"])
+        store = SimpleNamespace(route=self.policy.routes[0], get=lambda url: dict(body=self.docs[url]))
+        with patch("stable.services.us_prerace_documents.parse_nyra_card", return_value=card):
+            def check():
+                return belmont_documents(store, self.event.local_date, self.target, "5")
+
+            self.assertEqual(check()[2], list("6572134"))
+            original = self.docs[self.result]
+            for before, after in [(b"Race 5", b"Race 6"), (b"December 26", b"December 25"),
+                                  (b"Horse4", b"Horse3"), (b"Example Stakes", b"Other Stakes"),
+                                  (b"Favorite", b"Inquiry")]:
+                self.docs[self.result] = original.replace(before, after)
+                with self.assertRaises(ValueError):
+                    check()
+
+    def test_nyra_dnf_requires_full_order_and_no_placing(self):
+        from copy import deepcopy
+        from stable.services.us_operator_results import reconcile
+
+        entries = [dict(betting_interest_program_number=n, betting_interest_name="Horse"+n,
+                        jockey="Jockey", trainer="Trainer") for n in "12345"]
+        chart = dict(scratches=[], runners=[
+            dict(chart_name="Horse"+str(i), jockey_raw="Jockey", trainer_raw="Trainer",
+                 dead_heat=False, demotion_marker=False, status="finished",
+                 placing=i, finish_position=i) for i in range(1, 6)])
+        chart["runners"][-1].update(placing=None, finish_position=None, status="did_not_finish")
+        def check(order):
+            return reconcile(deepcopy(chart), entries, list("1234"), {}, full_order=order)
+        self.assertEqual(check(list("12345"))["runners"][-1]["status"], "did_not_finish")
+        for order in (None, list("1234"), list("12354")):
+            with self.assertRaises(ValueError):
+                check(order)
+        chart["runners"][-1]["placing"] = 5
+        with self.assertRaises(ValueError):
+            check(list("12345"))

@@ -23,6 +23,10 @@ NSA_CODES={'Saratoga':'SAR','Colonial Downs':'CNL','Foxfield':'FX','Far Hills':'
 
 def prerelease_url_allowed(url):
     from .us_operator_results import operator_url
+    from django.conf import settings
+    if (re.fullmatch(r"https://www\.nyra\.com/belmont/racing/(entries|results)/\?day=\d{4}-\d{2}-\d{2}&limit=\1&race=[1-9]\d?",url)
+            and settings.RACE_DATA_SYNC_US_NYRA_RESULTS_ENABLED):
+        return True
     if operator_url(url):
         return True
     if allowed_url(url) or flat_url_allowed(url):

@@ -363,6 +363,7 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 local_date=target['local_date'], reason=str(exc)))
             if resolve_single_target:
                 errors[-1].update(lookup_stage=lookup_stage,checked_programs=checked_programs,
+                    chart_listed=bool(identity and identity_doc is None),
                     resolved_number=str(identity["race_number"]) if identity else "")
     complete = bool(results) and not errors and all(not r['gaps'] for r in results)
     return dict(schema_version=1, as_of=store.now.isoformat(), start=start.isoformat(), end=end.isoformat(),
