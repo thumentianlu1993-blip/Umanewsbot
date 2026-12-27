@@ -35,6 +35,26 @@ class UKSourceTests(TestCase):
         self.assertEqual(parsed['result_phase'], 'provisional')
         self.assertEqual(parsed['roster'][0]['reported_finish_position'], 1)
 
+    def test_blank_position_is_pending_only_for_live_collection(self):
+        raw = result()
+        raw['runners'][1]['position'] = ''
+        with self.assertRaisesRegex(ValueError, '^uk_roster_incomplete$'):
+            parse_result(raw, card=card(), allow_partial=True)
+        with self.assertRaisesRegex(ValueError, '^uk_field:position$'):
+            parse_result(raw, card=card())
+        for bad in (None, 0, '???'):
+            with self.subTest(position=bad):
+                raw['runners'][1]['position'] = bad
+                with self.assertRaisesRegex(ValueError, '^uk_(field:position|finish_status)$'):
+                    parse_result(raw, card=card(), allow_partial=True)
+
+    def test_pending_position_does_not_hide_another_horse_conflict(self):
+        raw = result()
+        raw['runners'][0]['position'] = ''
+        raw['runners'][1]['number'] = '5'
+        with self.assertRaisesRegex(ValueError, '^uk_horse_identity$'):
+            parse_result(raw, card=card(), allow_partial=True)
+
     def test_card_quotes_keep_bookmaker_and_do_not_replace_result_sp(self):
         raw=card();raw['runners'][0]['odds']=[{'bookmaker':'Other','decimal':'5.5'},
             {'bookmaker':'Bet365','decimal':'4.25','fractional':'13/4','updated':'2026-10-30 12:00:00'}]

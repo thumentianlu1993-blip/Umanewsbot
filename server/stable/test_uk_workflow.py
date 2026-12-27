@@ -112,6 +112,34 @@ class UKWorkflowTests(TestCase):
         self.assertEqual(field.state,'normalized')
         self.assertTrue(field.text)
 
+    def test_blank_tra_position_retries_until_explicit_terminal_status(self):
+        from datetime import timedelta
+        self.event.race_datetime = NOW - timedelta(minutes=24)
+        self.event.status = 'running'
+        self.event.save()
+        initial = fetch_bound_observation(event=self.event, route=self.route, now=NOW, fetcher=self.fetch)
+        attach_multisource_observation(initial, policy=self.policy, now=NOW)
+        runner = self.result['runners'][-1]
+        runner.update(position='', time='-', btn='-')
+        for minute in (0, 3, 6):
+            now = NOW + timedelta(minutes=minute)
+            if minute == 6:
+                runner['position'] = 'PU'
+            with patch('django.utils.timezone.now', return_value=now):
+                claims = claim_multisource_events(event_ids=[self.event.pk], now=now, historical=False)
+                self.assertEqual(len(claims), 1)
+                outcome = run_multisource_claim(claim=claims[0], now=now, fetcher=self.fetch)
+            if minute < 6:
+                self.assertEqual(outcome['reason'], 'uk_roster_incomplete')
+                cp = models.RaceEventLiveProviderCheckpoint.objects.get(tracking__event=self.event, data_kind='result')
+                self.assertEqual(cp.next_poll_at, now + timedelta(minutes=2))
+                self.assertEqual(cp.consecutive_failures, 0)
+                self.assertFalse(self.event.results.exists())
+                self.event.refresh_from_db()
+                self.assertIsNone(self.event.result_confirmed_at)
+        self.assertTrue(outcome['processed'], outcome)
+        self.assertEqual(self.event.results.get(horse_number='2').running_status, 'pulled_up')
+
     def test_incomplete_result_does_not_create_public_rows(self):
         complete = fetch_bound_observation(event=self.event, route=self.route, now=NOW, fetcher=self.fetch)
         attached = attach_multisource_observation(complete, policy=self.policy, now=NOW)
