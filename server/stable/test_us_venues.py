@@ -48,3 +48,24 @@ class USDirectoryResourceTests(TestCase):
             drf_directory(html.replace(row, row + row))
         with self.assertRaisesRegex(ValueError, 'us_chart_directory_row'):
             drf_directory(html.replace('>SA<', '>GP<'))
+
+    def test_partial_directories_cannot_make_ambiguous_identifiers_unique(self):
+        from stable.services.us_flat_collection import drf_directory
+        base = Path(__file__).parent / 'fixtures'
+        for parser, file in (
+            (drf_directory, 'us_flat_results/drf-index.html'),
+            (lambda raw: parse_toba_calendar(raw, url='https://toba.org/graded-stakes/2026-races/'),
+             'us_automation/toba.html'),
+        ):
+            raw = (base / file).read_bytes()
+            for invalid in (b'\x00', b'<div>' * 300):
+                with self.subTest(file=file, invalid=invalid[:5]):
+                    with self.assertRaisesRegex(ValueError, 'us_directory_incomplete'):
+                        parser(raw.replace(b'</tr>', b'</tr>' + invalid, 1))
+
+    def test_non_display_elements_do_not_change_stakes_name(self):
+        from stable.services.us_flat_collection import drf_directory
+        link = '/displayChart.do?filepath=/download/simulcastweekly/charts/2612/SA2026122610.pdf'
+        row = ('<tr><td>SA</td><td>Malibu<script>meta</script><b>S.</b><style>css</style>'
+               f'<template>text</template> (G1)</td><td><a href="{link}">Chart</a></td></tr>')
+        self.assertEqual(drf_directory('<table>' + row + '</table>')[0]['name'], 'Malibu S. (G1)')

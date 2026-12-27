@@ -56,9 +56,14 @@ def catalogue(rows):
 
 
 def directory_root(value):
-    root = etree.HTML(value, parser=etree.HTMLParser(no_network=True, remove_comments=True))
-    if root is None:
-        raise ValueError('us_directory_empty')
+    # 截断的目录可能恰好丢失同名第二场，不能用前半部分推断唯一身份。
+    if not value or '\x00' in value:
+        raise ValueError('us_directory_incomplete')
+    parser = etree.HTMLParser(no_network=True, remove_comments=True)
+    root = etree.HTML(value, parser=parser)
+    if root is None or parser.error_log.filter_from_fatals():
+        raise ValueError('us_directory_incomplete')
+    etree.strip_elements(root, 'script', 'style', 'template', with_tail=False)
     return root
 
 
