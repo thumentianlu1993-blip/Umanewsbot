@@ -133,11 +133,16 @@ def parse_result(raw,*,card,allow_partial=False):
     if Counter(listed)!=Counter(name_key(r['horse_name']) for r in nr_rows):
         raise ValueError('uk_nonrunner_names')
     rows=[]
+    pending_position = False
     for runner in runners:
         prior=card_rows[runner['horse_id']]
         if name_key(prior['horse'])!=name_key(runner['horse']) or prior['number']!=runner['number']:
             raise ValueError('uk_horse_identity')
         row=_runner(runner,result=True)
+        # TRA 会先返回全体实跑马，再补末匹终态。继续核对其余马匹，整表暂不发布。
+        if allow_partial and runner.get('position') == '':
+            pending_position = True
+            continue
         position=text(runner,'position',required=True).upper()
         if position.isdigit() and 1<=int(position)<=100:
             row.update(reported_finish_position=int(position),status='finished')
@@ -152,6 +157,8 @@ def parse_result(raw,*,card,allow_partial=False):
             card_fields=dict(jockey_name=text(prior,'jockey'),trainer_name=text(prior,'trainer'),
                 carried_weight=decimal_text(prior['lbs'])+' lb' if prior.get('lbs') else ''))
         rows.append(row)
+    if pending_position:
+        raise ValueError('uk_roster_incomplete')
     counts=Counter(r['reported_finish_position'] for r in rows if r['reported_finish_position'] is not None)
     if not counts:raise ValueError('uk_no_finisher')
     seen=0
