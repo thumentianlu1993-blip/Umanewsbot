@@ -117,6 +117,9 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
     if (binding.get('local_date') != str(event.local_date) or binding.get('venue') not in route.venue_aliases
             or not binding.get('candidate_key')):
         raise ValueError('us_event_target_missing')
+    if isinstance(getattr(fetcher, 'nyra_review', None), dict):
+        from .us_nyra_archive import read_review
+        return read_review(event, route, now, fetcher, binding, source_identity)
     store=ObservationStore(route=route,now=now,fetcher=fetcher)
     day=date.fromisoformat(binding['local_date'])
     expected_number = str(binding.get("race_number") or (binding.get("source_race_id") if binding["provider"] != "nsa" else "") or "")

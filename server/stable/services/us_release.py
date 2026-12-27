@@ -86,6 +86,10 @@ def archive_fetch(root,spec):
     def fetch(url,**kwargs):
         if url not in pages:raise ValueError('unlisted_source_page')
         return pages[url]
+    if 'nyra_review' in archive:
+        if not isinstance(archive['nyra_review'], dict) or len(pages) != 3:
+            raise ValueError('nyra_archive_scope')
+        fetch.nyra_review = archive['nyra_review']
     fetch.archive_program_urls=tuple(url for url in pages if url.startswith('https://www.truenicks.com/articles/'))
     return fetch
 
@@ -146,12 +150,23 @@ def execute(path,expected_sha256,*,apply=False,restore=False,now=None):
     policy=load_multisource_policy(now=now)
     if not policy.valid(now) or policy.digest!=manifest['policy_digest']:raise ValueError('policy_drift')
     fetch=archive_fetch(path.parent,manifest['archive'])
+    if hasattr(fetch, 'nyra_review') and (
+        len(items) != 1 or rebind or not items[0].get('event_id') or items[0].get('fields')
+        or items[0].get('schedule') or not items[0].get('result_rows')
+    ):
+        raise ValueError('nyra_archive_scope')
     with transaction.atomic():
         previous=models.OperationLog.objects.filter(action_type=ACTION,target_type='manifest',target_id=digest).first()
         if previous:return {'action':'replay','manifest_sha256':digest,**json.loads(previous.detail)['report']}
         locked={}
         for pk in ids:
             event,lifecycle=_lock_multisource_event(pk);_guard(event,lifecycle,now);locked[pk]=event
+        if hasattr(fetch, 'nyra_review'):
+            event = locked[items[0]['event_id']]
+            if (event.status != 'scheduled' or event.results.exists() or event.runners.exists()
+                    or event.source_identities.exists() or event.race_datetime is not None
+                    or event.local_start_time is not None):
+                raise ValueError('nyra_existing_data')
         actual_before=snapshot(ids)
         if not baseline_matches(actual_before,before,set(rebind_ids)-set(existing)):raise ValueError('baseline_drift')
         before=actual_before
