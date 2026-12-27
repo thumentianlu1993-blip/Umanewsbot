@@ -21,3 +21,30 @@ class USVenueTests(TestCase):
             self.assertEqual(datetime(2026,1,1,tzinfo=zone).utcoffset().total_seconds(), winter*3600)
             self.assertEqual(datetime(2026,7,1,tzinfo=zone).utcoffset().total_seconds(), summer*3600)
         self.assertEqual(datetime(2026,9,6,0,30,tzinfo=timezone.utc).astimezone(ZoneInfo(VENUES['DMR'][2])).date().isoformat(), '2026-09-05')
+
+
+class USDirectoryResourceTests(TestCase):
+    def test_official_calendar_hashes_the_annual_document_once(self):
+        from unittest.mock import patch
+        from stable.services import us_racing_sources as sources
+        raw = (Path(__file__).parent / 'fixtures/us_automation/toba.html').read_bytes()
+        url = 'https://toba.org/graded-stakes/2026-races/'
+        proof = sources.evidence(raw, url)
+        with patch.object(sources, 'evidence', wraps=sources.evidence) as evidence:
+            result = sources.parse_toba_calendar(raw, url=url)
+        self.assertEqual(evidence.call_count, 1)
+        self.assertGreater(len(result['items']), 1)
+        for item in result['items'] + result['unresolved']:
+            self.assertEqual(item['raw_sha256'], proof['raw_sha256'])
+            self.assertEqual(item['source_url'], url)
+
+    def test_chart_directory_keeps_nested_title_and_rejects_cross_track(self):
+        from stable.services.us_flat_collection import drf_directory
+        link = '/displayChart.do?filepath=/download/simulcastweekly/charts/2612/SA2026122610.pdf'
+        row = f'<tr><td>SA</td><td>Malibu <b>S.</b> (G1)</td><td><a href="{link}">Chart</a></td></tr>'
+        html = '<table>' + row + '</table>'
+        self.assertEqual(drf_directory(html.encode())[0]['name'], 'Malibu S. (G1)')
+        with self.assertRaisesRegex(ValueError, 'us_chart_directory_duplicate'):
+            drf_directory(html.replace(row, row + row))
+        with self.assertRaisesRegex(ValueError, 'us_chart_directory_row'):
+            drf_directory(html.replace('>SA<', '>GP<'))
