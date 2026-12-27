@@ -2559,6 +2559,7 @@ def publish_snapshot(
     artifact_sha256: str,
     manifest: dict,
     now: datetime,
+    minimum_reuse_seconds: int = 0,
 ) -> ControlDecision:
     _require_aware(now, "now")
     _require_sha(artifact_sha256, "artifact_sha256")
@@ -2599,7 +2600,7 @@ def publish_snapshot(
         lease.artifact_sha256 = artifact_sha256
         lease.manifest_data = manifest
         lease.lease_expires_at = now + timedelta(
-            seconds=_SNAPSHOT_COMPLETE_TTL_SECONDS
+            seconds=max(_SNAPSHOT_COMPLETE_TTL_SECONDS, minimum_reuse_seconds)
         )
         lease.retry_after = None
         lease.error_code = ""

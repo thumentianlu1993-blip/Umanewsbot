@@ -250,6 +250,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
     for target in targets:
         identity = None
         identity_doc = None
+        lookup_stage = 'identity'
+        checked_programs = {}
         result_docs = []
         try:
             today = store.now.astimezone(ZoneInfo(VENUES[target['venue']][2])).date().isoformat()
@@ -271,8 +273,10 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 if identity_doc is not None and not raw:
                     raise ValueError('not_published')
                 return parse_chart(raw, bound_identity)
+            lookup_stage = 'chart'
             chart, chart_doc = read_parse(identity['url'], parse_available_chart, identity, accept=False)
             result_docs.append(chart_doc)
+            lookup_stage = "supplement"
             day_url = SL_INDEX+identity['date']
             if identity_doc is not None:
                 supplement_url = sl_result_url(identity_doc['body'], identity)
@@ -301,6 +305,9 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 count_evidence = dict(count=expected_count, basis='toba_field', source_sha256=target['raw_sha256'])
             result = merge_result(chart, supplement, expected_count=expected_count)
             result['runner_count_evidence'] = count_evidence
+            if resolve_single_target:
+                checked_programs = {row['program_number']:row['horse_name'] for row in
+                                    [*result['runners'],*result['scratches']] if row.get('program_number')}
             program_doc = None
             if result['gaps']:
                 if program_url := program_sources.get(identity['url']):
@@ -354,6 +361,9 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 store.reject(doc)
             errors.append(dict(candidate_key=target['candidate_key'], race_name=target['race_name'],
                 local_date=target['local_date'], reason=str(exc)))
+            if resolve_single_target:
+                errors[-1].update(lookup_stage=lookup_stage,checked_programs=checked_programs,
+                    resolved_number=str(identity["race_number"]) if identity else "")
     complete = bool(results) and not errors and all(not r['gaps'] for r in results)
     return dict(schema_version=1, as_of=store.now.isoformat(), start=start.isoformat(), end=end.isoformat(),
         acceptance='result_source_passed' if complete else 'incomplete', production_ready=False,

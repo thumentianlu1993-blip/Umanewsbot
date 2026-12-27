@@ -29,18 +29,24 @@ def is_nsa_pdf(url):
     return isinstance(url, str) and re.fullmatch(PDF_PATTERN, url) is not None
 
 
+def is_operator_day(url):
+    from .us_operator_results import DAY_URL
+    return bool(getattr(settings, "RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED", False)
+                and isinstance(url,str) and re.fullmatch(DAY_URL,url))
+
+
 def browser_document_budget(url):
-    return 2 if is_nsa_pdf(url) else 1
+    return 2 if is_nsa_pdf(url) or is_operator_day(url) else 1
 
 
 def uses_browser(url):
-    return bool(getattr(settings, 'US_BROWSER_URL', '') and (url in URLS or is_nsa_pdf(url)))
+    return bool(getattr(settings, 'US_BROWSER_URL', '') and (url in URLS or is_nsa_pdf(url) or is_operator_day(url)))
 
 
 def fetch_browser_document(url):
     endpoint = getattr(settings, 'US_BROWSER_URL', '')
     pdf = is_nsa_pdf(url)
-    if not endpoint or not (url in URLS or pdf):
+    if not endpoint or not (url in URLS or pdf or is_operator_day(url)):
         raise ValueError('us_browser_disabled_or_host')
     with requests.post(endpoint.rstrip('/') + '/fetch', json={'url': url},
                        timeout=(3, 35), allow_redirects=False, stream=True) as response:
@@ -65,6 +71,15 @@ def fetch_browser_document(url):
         or type(value.get('navigation_count')) is not int or value['navigation_count'] != 1
         or type(value.get('resource_requests')) is not int or not 1 <= value['resource_requests'] <= 96):
         raise ValueError('us_browser_contract')
+    if is_operator_day(url):
+        text=value.get("race_data")
+        if (not isinstance(text,str) or not text or len(text.encode())>MAX_HTML
+                or value.get("document_requests")!=2 or value["resource_requests"]<2):
+            raise ValueError("us_browser_result_contract")
+        return {"bytes_b64":base64.b64encode(text.encode()).decode(),
+                "raw_sha256":hashlib.sha256(text.encode()).hexdigest(),
+                "observed_at":observed.isoformat(),"browser":{k:value[k] for k in
+                ("final_url","navigation_count","document_requests","resource_requests","elapsed_ms")}}
     if pdf:
         try:
             raw = base64.b64decode(value.get('bytes_b64', ''), validate=True)

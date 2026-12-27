@@ -417,6 +417,7 @@ def _get_or_fetch_shared_snapshot(
     fetcher: Callable[[], tuple[dict[str, Any], int, int]],
     waiter_max_polls: int = _SNAPSHOT_WAITER_MAX_POLLS,
     reserve_on_miss: Callable[[], None] | None = None,
+    minimum_reuse_seconds: int = 0,
 ) -> tuple[dict[str, Any], str]:
     cache_key = build_snapshot_cache_key(
         provider=provider,
@@ -533,6 +534,7 @@ def _get_or_fetch_shared_snapshot(
             artifact_sha256=artifact_sha256,
             manifest=manifest,
             now=completed_at,
+            minimum_reuse_seconds=minimum_reuse_seconds,
         )
         if published.action != "published":
             raise _ProviderSyncError("snapshot_publish_cas_stale")
@@ -557,7 +559,8 @@ def _get_or_fetch_shared_snapshot(
                 if isinstance(exc, _ProviderSyncError)
                 else "snapshot_fetch_failed"
             ),
-            retry_after=max(reservation_retry_at, failed_at) if reservation_retry_at else failed_at + timedelta(minutes=5),
+            retry_after=max(reservation_retry_at, failed_at) if reservation_retry_at else failed_at + timedelta(
+                seconds=max(300, minimum_reuse_seconds)),
             allow_immediate_retry=bool(reservation_retry_at and reservation_retry_at <= failed_at),
             now=failed_at,
         )

@@ -359,6 +359,14 @@ def resolve_observation(value, *, route, now, archive_receipt=None):
     if catalogue_targets:
         targets.update(catalogue_targets)
         evidence["uk_catalogue_receipts"] = catalogue_targets
+    if route.provider == "us_racing" and route.region == "united_states":
+        from .us_operator_results import VerifiedOperatorResult
+        if isinstance(value, VerifiedOperatorResult):
+            try:
+                targets.add(value.verified_event(route))
+            except (ValueError, KeyError, TypeError):
+                return IdentityMatch("conflict", reason="us_operator_identity_conflict")
+            evidence["operator_catalogue"] = value.target_key
     seed = _seed_target(value, route)
     if seed:
         targets.add(seed)

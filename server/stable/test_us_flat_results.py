@@ -485,3 +485,291 @@ class USClockBoundaryTests(TestCase):
         self.assertEqual(chart_actual_time('5:03',scheduled='',identity=identity),'')
         with self.assertRaisesRegex(ValueError,'anchor'):chart_actual_time('5:03',scheduled='2026-09-05T17:00:00',identity=identity)
         with self.assertRaisesRegex(ValueError,'ambiguous'):chart_actual_time('1:00',scheduled='2026-09-05T17:00:00-07:00',identity=identity)
+
+
+class OperatorRosterTests(TestCase):
+    """赛场只给前四时，后续名次必须来自完整 DRF；马号不得来自闸位。"""
+
+    def setUp(self):
+        self.entries = [
+            {"betting_interest_program_number": str(n), "betting_interest_name": name}
+            for n, name in enumerate(["Out", "Bravo", "Charlie", "Delta", "Echo", "Alpha"], 1)
+        ]
+        self.top = ["6", "2", "3", "4"]
+        self.chart = {
+            "runners": [
+                dict(chart_name=name, placing=i, finish_position=i, status="finished", dead_heat=False,
+                     demotion_marker=False, trainer_raw="One", jockey_raw="Two", post_position=i)
+                for i, name in enumerate(["Alpha", "Bravo", "Charlie", "Delta", "Echo"], 1)
+            ],
+            "scratches": ["Out"],
+        }
+
+    def run_check(self):
+        from .services.us_operator_results import reconcile
+        return reconcile(self.chart, self.entries, self.top, {"1": "Out"})
+
+    def test_number_and_starters(self):
+        result = self.run_check()
+        self.assertEqual([r["program_number"] for r in result["runners"]], ["6", "2", "3", "4", "5"])
+        self.assertEqual(result["runner_count"], 5)
+        self.assertEqual(result["scratches"], [dict(program_number="1", horse_name="Out")])
+
+    def test_neighbour_race_or_incomplete_table(self):
+        for change in ({"chart_name": "Other"}, {"placing": 4}, {"status": "did_not_finish"},
+                       {"dead_heat": True}, {"demotion_marker": True}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "us_operator"):
+                self.chart["runners"][-1].update(change)
+                self.run_check()
+            self.setUp()
+        self.chart["runners"].pop()
+        with self.assertRaisesRegex(ValueError, "us_operator"):
+            self.run_check()
+
+    def test_official_order_and_scratch_must_agree(self):
+        self.top.reverse()
+        with self.assertRaisesRegex(ValueError, "us_operator"):
+            self.run_check()
+        self.top.reverse()
+        self.chart["scratches"] = ["Another"]
+        with self.assertRaisesRegex(ValueError, "us_operator"):
+            self.run_check()
+
+    def test_no_ambiguous_schedule_probe(self):
+        from .services.us_operator_results import gulfstream
+        race = dict(pb_class="Stakes", distance="1M", surface="Turf", purse="200000")
+        doc = {"racesApi": {"data": {"races": [dict(race, race_number=n) for n in [7, 8]]}}}
+        with self.assertRaisesRegex(ValueError, "us_operator"):
+            gulfstream(doc, dict(value2="1 M / Turf", value3="200000"))
+
+    def test_gate_does_not_change_live_transport_by_default(self):
+        from django.test import override_settings
+        from stable.services.us_browser_transport import browser_document_budget, uses_browser
+        url = "https://www.santaanita.com/racing-information/results/2026-12-26/"
+        with override_settings(US_BROWSER_URL="http://local", RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED=False):
+            self.assertFalse(uses_browser(url))
+        with override_settings(US_BROWSER_URL="http://local", RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED=True):
+            self.assertTrue(uses_browser(url))
+            self.assertEqual(browser_document_budget(url), 2)
+            self.assertFalse(uses_browser(url + "?race=10"))
+            self.assertFalse(uses_browser(url.replace("www.", "foreign.")))
+
+    def test_operator_rsc_day_and_venue(self):
+        from datetime import date
+        from stable.services.us_operator_results import parse_day
+        doc = dict(slug="live-racing-sat-dec-26-2026", numberOfRaces=1,
+                   entriesApi=dict(data=[[]]), trackApi=dict(data=dict(track=dict(
+                       track_code="SA", number_of_races=1))))
+        # 长度前缀的 RSC 文本块不保证在结果记录前换行。
+        raw = b"11:{}\n2:T4,text1:" + json.dumps(doc).encode()
+        self.assertEqual(parse_day(raw, "SA", date(2026, 12, 26)), doc)
+        for value, track, day in [(raw, "GP", 26), (raw, "SA", 25), (raw + b"\n" + raw, "SA", 26)]:
+            with self.assertRaisesRegex(ValueError, "us_operator_conflict"):
+                parse_day(value, track, date(2026, 12, day))
+
+    def test_archive_does_not_allow_network_or_other_pages(self):
+        from datetime import datetime, timezone
+        from stable.services.race_pre_race import SourceBytes
+        from stable.services.us_operator_results import OperatorArchive
+        data = SourceBytes(b"fixture", observed_at=datetime.now(timezone.utc))
+        url = "https://www.gulfstreampark.com/racing-information/results/2026-12-26/"
+        receipt = dict(event_id=1, candidate_key="fixed", race_number=8, order=self.top, scratches=["1"])
+        archive = OperatorArchive({url: data, "chart": data}, receipt)
+        self.assertIs(archive("chart"), data)
+        self.assertIs(archive.get(url)["body"], data)
+        self.assertFalse(archive.matches({"schedule": {"url": url, "sha256": "a"*64}}))
+        with self.assertRaises(ValueError):
+            archive(url)
+        with self.assertRaises(ValueError):
+            archive.get(url.replace("26/", "25/"))
+
+    def test_conflict_prevents_fallback_and_serialization_loses_binding_capability(self):
+        from types import SimpleNamespace
+        from datetime import date, datetime, timezone
+        from unittest.mock import patch
+        from django.test import override_settings
+        from stable.services.us_operator_results import VerifiedOperatorResult
+        from stable.services.us_race_source import fetch_us_observation
+        target = dict(venue="GP", candidate_key="fixed", local_date="2026-12-26", provider="toba",
+                      race_kind="flat", race_name="Test Stakes")
+        route = SimpleNamespace(venue_aliases={"GP": ["Gulfstream Park"]}, digest="mock")
+        event = SimpleNamespace(source_refs={"us_target_v1": target}, local_date=date(2026,12,26))
+        with override_settings(RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED=True), patch(
+            "stable.services.us_flat_collection.collect_flat_results", side_effect=ValueError("us_calendar_source_conflict")
+        ), patch("stable.services.us_operator_results.operator_observation") as fallback:
+            with self.assertRaisesRegex(ValueError, "us_calendar_source_conflict"):
+                fetch_us_observation(event=event, route=route, now=datetime.now(timezone.utc), fetcher=None, kind="result")
+            fallback.assert_not_called()
+        value = VerifiedOperatorResult({"roster_complete": True}, target, route)
+        self.assertNotIsInstance(json.loads(json.dumps(value)), VerifiedOperatorResult)
+        value["external_race_id"] = "GP:2026-12-26:7"
+        with self.assertRaisesRegex(ValueError, "us_operator_conflict"):
+            value.verified_event(route)
+
+    def test_bound_or_current_count_and_country_must_agree(self):
+        from stable.services.us_operator_results import check_catalogue
+        self.chart["runners"][0]["chart_name"] = "Alpha-Ire"
+        result = self.run_check()
+        for conflict in (dict(field_size_raw="6"), dict(winner="Other"), dict(winner="Alpha (GB)")):
+            with self.assertRaisesRegex(ValueError, "us_calendar_source_conflict"):
+                check_catalogue(conflict, result)
+        check_catalogue(dict(field_size_raw="5", winner="Alpha (IRE)"), result)
+
+    def test_connection_name_must_be_unique_and_actual(self):
+        self.entries[-1].update(jockey="Drayden Van Dyke", trainer="Philip A. Bauer")
+        self.chart["runners"][0].update(jockey_raw="VanDykeD", trainer_raw="BauerPhilipA")
+        runner = self.run_check()["runners"][0]
+        self.assertEqual((runner["jockey"], runner["trainer"]), ("Drayden Van Dyke", "Philip A. Bauer"))
+        self.entries[0]["jockey"] = "Dale Van Dyke"
+        self.assertEqual(self.run_check()["runners"][0]["jockey"], "VanDykeD")
+        self.chart["runners"][0]["jockey_raw"] = "TBA"
+        runner = self.run_check()["runners"][0]
+        self.assertEqual(runner["jockey"], "")
+        self.assertEqual(runner["jockey_evidence"]["basis"], "actual_jockey_unavailable")
+
+    def test_missing_supplement_keeps_number_catalogue_and_retry(self):
+        from types import SimpleNamespace
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+        from django.test import override_settings
+        from stable.services.us_race_source import fetch_us_observation
+        from stable.services.us_racing_sources import candidate
+        now = datetime(2026, 12, 26, 23, tzinfo=timezone.utc)
+        target = candidate("toba", venue="GP", local_date="2026-12-26", race_name="Test Stakes",
+                           grade="G3", race_kind="flat", distance_raw="8")
+        event = SimpleNamespace(local_date=now.date(), original_name="Test Stakes",
+                                timezone_name="America/New_York", source_refs={"us_target_v1": target})
+        route = SimpleNamespace(venue_aliases={"GP": []}, timezone=event.timezone_name)
+        error = dict(lookup_stage="supplement", resolved_number="8", reason="jra_http_404")
+        def collect(*args, resolve_single_target, **kwargs):
+            current = {k:v for k,v in target.items() if k != "race_kind"}
+            resolve_single_target([current], [])
+            return dict(results=[], errors=[error])
+        def fetch():
+            return fetch_us_observation(event=event, route=route, now=now, fetcher=None, kind="result")
+        with override_settings(RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED=True), patch(
+            "stable.services.us_flat_collection.collect_flat_results", side_effect=collect
+        ), patch("stable.services.us_operator_results.operator_result", side_effect=ValueError("not_published")) as op:
+            with self.assertRaisesRegex(ValueError, "not_published") as caught:
+                fetch()
+            self.assertEqual(op.call_args.args[3], "8")
+            self.assertEqual(caught.exception.us_catalogue_target["candidate_key"], target["candidate_key"])
+            self.assertEqual(caught.exception.retry_after, now + timedelta(minutes=5))
+            error["lookup_stage"] = "chart"
+            with self.assertRaisesRegex(ValueError, "jra_http_404"):
+                fetch()
+            self.assertEqual(op.call_count, 1)
+
+    def test_future_local_date_never_requests_operator(self):
+        from datetime import datetime, date, timezone
+        from unittest.mock import Mock
+        from types import SimpleNamespace
+        from stable.services.us_operator_results import operator_result
+        store = Mock(now=datetime(2026, 12, 26, 1, tzinfo=timezone.utc))
+        store.route.timezone = "America/New_York"
+        event = SimpleNamespace(original_name="Test", timezone_name=store.route.timezone, local_date=date(2026,12,26))
+        with self.assertRaisesRegex(ValueError, "not_published"):
+            operator_result(store, event, dict(provider="toba", venue="GP", race_name="Test", race_kind="flat"), "")
+        store.get.assert_not_called()
+
+    def test_nightly_columns_keep_initials_and_reject_origin_conflicts(self):
+        from stable.services.us_operator_results import recap_winner, reconcile, check_catalogue
+        columns = [("R#", 40), ("P#", 125), ("Horse", 143), ("Connections", 213)]
+        content = [("8",40), ("1:43.01",98), ("6",125), ("Blue",143), ("Sky",160),
+                   ("A.",175), ("Star",185), ("P.",213), ("Miller",222)]
+        words = [dict(text=text, x0=x, top=y) for y, line in [(12,columns),(28,content)] for text,x in line]
+        self.assertEqual(recap_winner(words,8,"1:43.01","6"),"Blue Sky A. Star")
+        self.chart["runners"][0]["chart_name"] = "Alpha-Ire"
+        with self.assertRaisesRegex(ValueError, "us_operator_conflict"):
+            reconcile(self.chart,self.entries,self.top,{"1":"Out"},{"6":"Alpha (GB)"})
+        self.chart["runners"][0]["chart_name"] = "Alpha"
+        result = reconcile(self.chart,self.entries,self.top,{"1":"Out"},{"6":"Alpha (GB)"})
+        with self.assertRaisesRegex(ValueError,"us_calendar_source_conflict"):
+            check_catalogue(dict(winner="Alpha (IRE)"),result)
+
+    def test_actual_replacement_rider_keeps_reported_rider_evidence(self):
+        self.chart["runners"][0]["jockey_raw"]="PratF"
+        self.entries[-1]["jockey"]="Tyler Gaffalione"
+        self.entries[2]["jockey"]="Flavien Prat"
+        rider=self.run_check()["runners"][0]
+        self.assertEqual(rider["jockey"],"Flavien Prat")
+        self.assertTrue(rider["jockey_evidence"]["supplement_conflict"])
+        self.assertEqual(rider["jockey_evidence"]["chart_raw"],"PratF")
+
+    def test_operator_archive_binds_card_and_single_chart(self):
+        from datetime import datetime,timezone
+        from stable.services.race_pre_race import SourceBytes
+        from stable.services.us_operator_results import OperatorArchive,RECAP_INDEX
+        data=SourceBytes(b"document",observed_at=datetime.now(timezone.utc))
+        meta=dict(event_id=1,candidate_key="key",race_number=9,order=self.top,scratches=["1"])
+        for host in ("gulfstreampark","santaanita"):
+            day=f"https://www.{host}.com/racing-information/results/2026-12-26/"
+            pages={day:data,"chart":data}
+            if host=="santaanita":
+                pages[RECAP_INDEX]=data
+                pages["https://www.santaanita.com/assets/rkhnw24d6im5/a/"+"b"*32+"/Nightly_Recap_Dec_26_2026.pdf"]=data
+            archive=OperatorArchive(pages,meta)
+            self.assertEqual(archive("chart"),data)
+            self.assertEqual(archive.get(day)["body"],data)
+            with self.assertRaises(ValueError):
+                archive.get(day+"other")
+            with self.assertRaises(ValueError):
+                OperatorArchive({**pages,"second_chart":data},meta)
+
+    def test_three_initials_are_not_unique_with_a_shorter_candidate(self):
+        self.entries[1]["jockey"]="James Smith"
+        self.entries[2]["jockey"]="John A. B. Smith"
+        self.chart["runners"][0]["jockey_raw"]="SmithJAB"
+        runner=self.run_check()["runners"][0]
+        self.assertEqual(runner["jockey"],"SmithJAB")
+        self.assertEqual(runner["jockey_evidence"]["name_candidates"],2)
+
+    def test_existing_number_preserves_supplement_and_allows_numbered_title_alias(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from django.test import override_settings
+        from stable.services.us_racing_sources import candidate
+        from stable.services.us_race_source import fetch_us_observation
+        now=datetime(2026,12,26,23,tzinfo=timezone.utc)
+        def row(name, number):
+            return candidate("toba", venue="GP", local_date="2026-12-26", race_name=name,
+                             source_race_id=number, grade="G3", distance_raw="8", race_kind="flat",
+                             raw_sha256="a"*64)
+        target=row("Test S.","")
+        current=row("Test Stakes","8")
+        route=SimpleNamespace(venue_aliases={"GP":[]},digest="fixed")
+        event=SimpleNamespace(local_date=now.date(),source_refs={"us_target_v1":target})
+        error=dict(lookup_stage="supplement",resolved_number="8",reason="us_program_supplement_not_discovered",
+                   checked_programs={1:"Alpha",2:"Beta"})
+        def collect(*args,resolve_single_target,**kwargs):
+            self.assertEqual(resolve_single_target([current],[]),current["candidate_key"])
+            return dict(results=[], errors=[error])
+        def fetch():
+            return fetch_us_observation(event=event,route=route,now=now,fetcher=None,kind="result",
+                                        source_identity=SimpleNamespace(external_race_id="GP:2026-12-26:8"))
+        result=dict(roster=[dict(number="1",horse_name="Beta"),dict(number="2",horse_name="Alpha")],
+                    roster_evidence={})
+        with override_settings(RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED=True), patch(
+            "stable.services.us_flat_collection.collect_flat_results",side_effect=collect
+        ), patch("stable.services.us_operator_results.operator_result",return_value=result) as op:
+            with self.assertRaisesRegex(ValueError,"us_operator_program_conflict"):
+                fetch()
+            self.assertEqual(op.call_args.args[3],"8")
+            error["checked_programs"]={1:"Beta",2:"Alpha"}
+            self.assertEqual(fetch()["roster_evidence"]["catalogue_sha256"],"a"*64)
+            error["resolved_number"]="9"
+            with self.assertRaisesRegex(ValueError,"us_observation_identity"):
+                fetch()
+            self.assertEqual(op.call_count,2)
+
+    def test_punctuation_does_not_disambiguate_rider_initials(self):
+        for surname in ("O'Neill", "Lopez-Perez", "O’Neill", "López-Pérez"):
+            with self.subTest(surname=surname):
+                self.entries[1]["jockey"]="James "+surname
+                self.entries[2]["jockey"]="John A. "+surname
+                raw=surname+"JA"
+                self.chart["runners"][0]["jockey_raw"]=raw
+                rider=self.run_check()["runners"][0]
+                self.assertEqual(rider["jockey"],raw)
+                self.assertEqual(rider["jockey_evidence"]["name_candidates"],2)

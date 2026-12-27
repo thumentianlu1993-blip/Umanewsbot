@@ -6,7 +6,7 @@ from .us_venues import VENUES
 from .us_public_fields import result_participants
 
 
-def source_observation(result, *, target, sources, route, now):
+def source_observation(result, *, target, sources, route, now, operator_archive=None):
     from .race_data_source_adapters import canonical_sha, aware
     track = result.get('track') or result.get('venue')
     number = str(result['race_number'])
@@ -17,16 +17,32 @@ def source_observation(result, *, target, sources, route, now):
             or (expected_number and str(expected_number) != number)
             or track not in route.venue_aliases or VENUES[track][2] != route.timezone):
         raise ValueError('us_observation_identity')
-    if len(sources) < 2 or any(not route.permits_url(s['url']) for s in sources.values()):
+    checked = sources
+    if operator_archive is not None:
+        from .us_operator_results import OperatorArchive
+        if (not isinstance(operator_archive, OperatorArchive) or not operator_archive.matches(sources)
+                or set(sources) not in ({"chart", "schedule"}, {"chart", "schedule", "index", "recap"})):
+            raise ValueError("us_operator_archive_evidence")
+        # DRF 主表仍须通过生产路由。辅助文件来自单场摘要固定的本地包。
+        checked = {"chart": sources["chart"]}
+    if len(sources) < 2 or any(not route.permits_url(s['url']) for s in checked.values()):
         raise ValueError('us_observation_sources')
     rows = result_participants(result)
     primary = sources.get('official_result', sources['chart'])
     observed = min(aware(s['fetched_at']) for s in sources.values())
+    if 'recap' in sources and 'schedule' in sources:
+        observed = min(aware(sources[k]['fetched_at']) for k in ('chart', 'recap'))
     if any(aware(s['fetched_at']) > now for s in sources.values()):
         raise ValueError('us_observation_future_clock')
     for row in rows:
         row['field_provenance'].update(source_url=primary['url'],
             odds_source='DRF',odds_observed_at=sources['chart']['fetched_at'])
+    for original, row in zip(result['runners'],rows):
+        if 'jockey_evidence' in original and 'schedule' in sources:
+            detail=dict(original['jockey_evidence'],source=sources['chart'],supplement_source=sources['schedule'])
+            if detail['name_expansion']=='unique_same_race':
+                detail['name_source']=sources['schedule']
+            row['field_provenance']['jockey_evidence']=detail
     evidence = dict(kind='us_independent_final_roster',row_count=len(rows),runner_count=result['runner_count'],
         sources=sources,roster_sha256=canonical_sha([(r['number'],r['horse_name']) for r in rows]))
     if result.get('runner_count_evidence'):
@@ -131,7 +147,50 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         if expected_number and expected_number != physical_id[len(prefix):]:
             raise ValueError("us_observation_identity")
         expected_number = physical_id[len(prefix):]
+    from django.conf import settings
+    from .us_operator_results import OperatorArchive, operator_observation
+    archive = isinstance(fetcher, OperatorArchive)
+    operator = (
+        binding.get("provider") == "toba" and binding.get("venue") in {"GP", "SA"}
+        and binding.get("race_kind") == "flat"
+        and (archive or (not hasattr(fetcher, "archive_program_urls")
+                         and settings.RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED))
+    )
     current_target = {}
+    def recover_operator(errors, reason):
+        if not operator or not current_target or len(errors) != 1:
+            return None
+        failure = errors[0]
+        stage = failure.get("lookup_stage")
+        if stage not in ("identity", "supplement"):
+            return None
+        availability = {"not_published", "jra_http_403", "jra_http_404"}
+        if stage == "supplement":
+            availability.update({"us_abr_no_results", "us_program_supplement_not_discovered"})
+        if reason not in availability:
+            return None
+        number = failure.get("resolved_number")
+        if expected_number and number and number != expected_number:
+            raise ValueError("us_observation_identity")
+        try:
+            recovered = operator_observation(store, event, binding, expected_number, current_target,
+                                              chart_number=number, registered=bool(source_identity))
+            from .us_flat_results import same_horse_name
+            roster = {r["number"]: r["horse_name"] for r in recovered["roster"]}
+            if any(str(n) not in roster or not same_horse_name(name, roster[str(n)])
+                   for n, name in failure.get("checked_programs", {}).items()):
+                raise ValueError("us_operator_program_conflict")
+            return recovered
+        except (ValueError, OSError) as exc:
+            exc.us_catalogue_target = current_target
+            if str(exc) == "not_published":
+                exc.retry_after = now + timedelta(minutes=5)
+            raise
+
+    if archive:
+        if not operator:
+            raise ValueError("us_operator_scope")
+        return operator_observation(store, event, binding, expected_number, current_target)
     if binding['provider']=='nsa':
         report=collect_nsa(store,start=day,end=day)
         from .us_prerelease_collection import NSA_CODES
@@ -190,6 +249,10 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
             reason = 'not_published' if not results else 'us_result_ambiguous'
         if not re.fullmatch(r'[a-z0-9_-]{1,64}', reason):
             reason = 'us_result_unavailable'
+        if not results:
+            recovered = recover_operator(errors, reason)
+            if recovered is not None:
+                return recovered
         error = ValueError(reason)
         error.us_catalogue_target = current_target
         if reason == 'not_published':

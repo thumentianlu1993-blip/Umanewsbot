@@ -86,6 +86,11 @@ def archive_fetch(root,spec):
     def fetch(url,**kwargs):
         if url not in pages:raise ValueError('unlisted_source_page')
         return pages[url]
+    if "operator_archive" in archive:
+        if "nyra_review" in archive:
+            raise ValueError("us_archive_conflict")
+        from .us_operator_results import OperatorArchive
+        return OperatorArchive(pages, archive["operator_archive"])
     if 'nyra_review' in archive:
         if not isinstance(archive['nyra_review'], dict) or len(pages) != 3:
             raise ValueError('nyra_archive_scope')
@@ -150,6 +155,11 @@ def execute(path,expected_sha256,*,apply=False,restore=False,now=None):
     policy=load_multisource_policy(now=now)
     if not policy.valid(now) or policy.digest!=manifest['policy_digest']:raise ValueError('policy_drift')
     fetch=archive_fetch(path.parent,manifest['archive'])
+    if getattr(fetch, "operator_archive", False) and (
+        len(items) != 1 or rebind or not items[0].get("event_id") or not items[0].get("result_rows")
+        or items[0].get("fields") or set(items[0]) != {"event_id", "fields", "result_rows"}
+    ):
+        raise ValueError("us_operator_archive_scope")
     if hasattr(fetch, 'nyra_review') and (
         len(items) != 1 or rebind or not items[0].get('event_id') or items[0].get('fields')
         or items[0].get('schedule') or not items[0].get('result_rows')
@@ -161,6 +171,19 @@ def execute(path,expected_sha256,*,apply=False,restore=False,now=None):
         locked={}
         for pk in ids:
             event,lifecycle=_lock_multisource_event(pk);_guard(event,lifecycle,now);locked[pk]=event
+        if getattr(fetch, "operator_archive", False):
+            event = locked[items[0]["event_id"]]
+            if (event.status != "scheduled" or event.results.exists() or event.runners.exists()
+                    or event.source_identities.exists() or event.result_confirmed_at or event.division_parent_id):
+                raise ValueError("us_operator_existing_data")
+            target = (event.source_refs or {}).get("us_target_v1") or {}
+            if (not event.local_date or not event.race_series_id or event.race_series.review_status != "approved"
+                    or event.race_series.country_region != "united_states"
+                    or event.edition_year != event.year or event.year != event.local_date.year
+                    or event.original_name != target.get("race_name") or not target.get("candidate_key")
+                    or models.RaceEvent.objects.filter(country_region="united_states", local_date=event.local_date,
+                        source_refs__us_target_v1__candidate_key=target["candidate_key"]).exclude(pk=event.pk).exists()):
+                raise ValueError("us_operator_identity_conflict")
         if hasattr(fetch, 'nyra_review'):
             event = locked[items[0]['event_id']]
             if (event.status != 'scheduled' or event.results.exists() or event.runners.exists()

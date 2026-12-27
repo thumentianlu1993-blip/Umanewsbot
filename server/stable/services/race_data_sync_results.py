@@ -676,6 +676,10 @@ def apply_data_sync_result_observation(
         if (provenance.get("result_source") == "equibase" and previous_meta.get("external_race_id") == source.external_race_id
                 and winning_times_conflict(previous_meta.get("winning_time"), new_time)):
             return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
+        if (us_source(source) and (provenance.get("roster_evidence") or {}).get("timing_conflict")
+                and not new_time and (previous_meta.get("winning_time") or
+                    (prior and (prior.field_provenance.get("us_race_metadata") or {}).get("winning_time")))):
+            return DataSyncResultApplyDecision("rejected", "us_winning_time_conflict")
         changed_winning_time = False
         if prior and us_source(source) and prior.source_identity_id == source.pk and not provenance.get("result_source"):
             if prior.field_provenance.get("result_source") == "equibase":

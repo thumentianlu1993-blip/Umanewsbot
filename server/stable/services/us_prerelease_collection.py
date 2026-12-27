@@ -22,6 +22,9 @@ NSA_CODES={'Saratoga':'SAR','Colonial Downs':'CNL','Foxfield':'FX','Far Hills':'
 
 
 def prerelease_url_allowed(url):
+    from .us_operator_results import operator_url
+    if operator_url(url):
+        return True
     if allowed_url(url) or flat_url_allowed(url):
         return True
     p=urlsplit(url)
