@@ -156,9 +156,14 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         and (archive or (not hasattr(fetcher, "archive_program_urls")
                          and settings.RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED))
     )
+    belmont = (
+        binding.get("provider") == "toba" and binding.get("venue") == "BEL"
+        and binding.get("race_kind") == "flat" and not hasattr(fetcher,"archive_program_urls")
+        and settings.RACE_DATA_SYNC_US_NYRA_RESULTS_ENABLED
+    )
     current_target = {}
     def recover_operator(errors, reason):
-        if not operator or not current_target or len(errors) != 1:
+        if not (operator or belmont) or not current_target or len(errors) != 1:
             return None
         failure = errors[0]
         stage = failure.get("lookup_stage")
@@ -170,6 +175,8 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         if reason not in availability:
             return None
         number = failure.get("resolved_number")
+        if belmont and (stage != "supplement" or not number or not failure.get("nyra_eligible")):
+            return None
         if expected_number and number and number != expected_number:
             raise ValueError("us_observation_identity")
         try:

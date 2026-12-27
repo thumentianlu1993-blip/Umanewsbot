@@ -196,6 +196,20 @@ def archived_program_entries(identity, *, urls, read):
     return matches[0]
 
 
+def nyra_chart_eligible(chart):
+    """只在已知整表可用时才申请纽约赛场资料，保留其他场次原失败原因。"""
+    if chart["scratches"] or chart["correction_marker"] or len(chart["runners"]) < 5:
+        return False
+    for i, row in enumerate(chart["runners"], 1):
+        if row["dead_heat"] or row["demotion_marker"]:
+            return False
+        if row["status"] == "did_not_finish" and i == len(chart["runners"]):
+            return row["placing"] is None and row["finish_position"] is None
+        if row["status"] != "finished" or row["placing"] != i or row["finish_position"] != i:
+            return False
+    return True
+
+
 def collect_flat_results(store, *, start, end, program_sources=None, target_keys=None, programme_sources=None, resolve_single_target=None, bound_race_number=None):
     if not isinstance(start, date) or not isinstance(end, date) or not start <= end or (end-start).days > 366:
         raise ValueError('us_date_window')
@@ -363,6 +377,8 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
                 local_date=target['local_date'], reason=str(exc)))
             if resolve_single_target:
                 errors[-1].update(lookup_stage=lookup_stage,checked_programs=checked_programs,
+                    nyra_eligible=(lookup_stage == "supplement" and target["venue"] == "BEL"
+                                   and identity_doc is None and nyra_chart_eligible(chart)),
                     resolved_number=str(identity["race_number"]) if identity else "")
     complete = bool(results) and not errors and all(not r['gaps'] for r in results)
     return dict(schema_version=1, as_of=store.now.isoformat(), start=start.isoformat(), end=end.isoformat(),

@@ -1,4 +1,4 @@
-"""1/ST 正式赛日资料定位唯一场次，DRF 核对整场。不得枚举场号。"""
+"""按赛场正式资料及 DRF 核对整场。不得枚举场号。"""
 
 from datetime import datetime, timedelta
 from fractions import Fraction
@@ -211,7 +211,7 @@ def connection_name(raw, field, entry, entries):
     return entry[field] if len(choices) == 1 and entry.get(field) in choices else raw
 
 
-def reconcile(chart, entries, top, scratches, official_names=None):
+def reconcile(chart, entries, top, scratches, official_names=None, *, full_order=None):
     require(len(top) == len(set(top)) == 4)
     card = {e["betting_interest_program_number"]: e for e in entries}
     require(len(card) == len(entries) and all(re.fullmatch("[1-9][0-9]?", k) for k in card))
@@ -227,13 +227,12 @@ def reconcile(chart, entries, top, scratches, official_names=None):
     require(len(starters) == len(chart["runners"]))
     seen = []
     for rank, row in enumerate(chart["runners"], 1):
-        # 本支只接受逐名完赛。并列、未完赛、裁定变动留给原有完整双榜流程。
-        require(
-            row["status"] == "finished"
-            and not row["dead_heat"]
-            and not row["demotion_marker"]
-            and row["placing"] == row["finish_position"] == rank
-        )
+        # 仅在整份 NYRA 名次、马号和 DRF 一致时允许末位一匹未完赛。
+        require(not row["dead_heat"] and not row["demotion_marker"])
+        if full_order and rank == len(full_order) and rank > 4 and row["status"] == "did_not_finish":
+            require(row["placing"] is None and row["finish_position"] is None)
+        else:
+            require(row["status"] == "finished" and row["placing"] == row["finish_position"] == rank)
         numbers = [k for k in starters if same_horse_name(row["chart_name"], names[k])]
         require(len(numbers) == 1)
         k = numbers[0]
@@ -244,14 +243,11 @@ def reconcile(chart, entries, top, scratches, official_names=None):
             row["recap_name"] = name
         raw = row["jockey_raw"]
         reliable = bool(
-            re.search("[A-Za-z]", raw)
-            and key(raw) not in {"unknown", "na", "none", "tba", "unavailable"}
+            re.search("[A-Za-z]", raw) and key(raw) not in {"unknown", "na", "none", "tba", "unavailable"}
         )
         reported = card[k].get("jockey", "")
         matches = {
-            e["jockey"]
-            for e in entries
-            if reliable and e.get("jockey") and _person_matches(raw, e["jockey"])
+            e["jockey"] for e in entries if reliable and e.get("jockey") and _person_matches(raw, e["jockey"])
         }
         expanded = len(matches) == 1
         jockey = next(iter(matches)) if expanded else raw if reliable else ""
@@ -270,7 +266,7 @@ def reconcile(chart, entries, top, scratches, official_names=None):
             trainer=connection_name(row["trainer_raw"], "trainer", card[k], entries),
             jockey=jockey,
         )
-    require(set(seen) == starters and seen[:4] == top)
+    require(set(seen) == starters and seen[:4] == top and (full_order is None or seen == full_order))
     return dict(
         chart,
         runners=chart["runners"],
@@ -333,6 +329,86 @@ def check_catalogue(target, result):
         raise ValueError("us_calendar_source_conflict")
 
 
+def belmont_time_matches(off, actual):
+    return datetime.fromisoformat(off).replace(second=0, microsecond=0) == actual
+
+
+def belmont_documents(store, day, target, number):
+    """DRF 已按赛名选出场次后，才核对 NYRA 同日赛卡和终榜。不猜测退赛和并列。"""
+    from .us_prerace_documents import parse_nyra_card
+
+    require(re.fullmatch(r"[1-9][0-9]?", number))
+    identity = dict(track="BEL", date=str(day), race_number=int(number))
+    docs = {}
+    clocks = []
+    for kind, role in (("entries", "schedule"), ("results", "nyra_result")):
+        url = f"https://www.nyra.com/belmont/racing/{kind}/?day={day}&limit={kind}&race={number}"
+        doc = docs[role] = store.get(url)
+        soup = BeautifulSoup(doc["body"], "lxml", from_encoding="utf-8")
+
+        def text(node):
+            return " ".join(node.get_text(" ", strip=True).split())
+
+        current = soup.select_one("button[data-dropdown-trigger]")
+        body = text(soup)
+        require(current and text(current) == day.strftime("%A, %B %d").replace(" 0", " "))
+        require(day.strftime("%B %Y") in body)
+        require(
+            [text(h) for h in soup.select("header") if re.fullmatch(r"Race \d+", text(h))]
+            == ["Race " + number]
+        )
+        require(
+            not re.search(
+                r"\b(?:SCR|scratched|dead[- ]heat\w*|DQ|disqualif\w*|inquiry|objection|amended|corrected|"
+                r"un[- ]?official|provisional|preliminary|(?:not(?: yet)?|non)[- ](?:official|final)|"
+                r"revised|cancel(?:led|ed|lation)|void(?:ed)?|no[- ]contest|abandoned)\b",
+                body,
+                re.I,
+            )
+        )
+        distance, surface, going, clock, name, grade = one(
+            re.findall(
+                r"(\d+(?: \d+/\d+)?[MF]) (Tapeta|Dirt|Turf) (\w+) (\d+:\d\d[ap]) at Belmont Park (.+? Stakes) \((G[123])\)",
+                body,
+            )
+        )
+        require(grade == target["grade"] and title(name) == title(target["race_name"]))
+        require(sum(map(Fraction, distance[:-1].split())) * (8 if distance[-1] == "M" else 1) == Fraction(target["distance_raw"]))
+        clocks.append(
+            (
+                surface,
+                datetime.combine(
+                    day, datetime.strptime(clock + "m", "%I:%M%p").time(), ZoneInfo(store.route.timezone)
+                ),
+            )
+        )
+    require(clocks[0][0] == clocks[1][0])
+    kind = {"Tapeta": "synthetic", "Dirt": "dirt", "Turf": "turf"}[surface]
+    card = parse_nyra_card(docs["schedule"]["body"], identity)
+    require(card["active_count"] == card["declared_count"] and card["off_time"] == clocks[0][1].isoformat())
+    table = soup.select_one("table")
+    require(table)
+    top = [(text(tr.td), text(tr.a)) for tr in table.select("tbody tr") if tr.td and tr.a]
+    label = one(soup.find_all(string=lambda x: x and x.strip() == "Also Rans"))
+    others = [
+        (text(a.find_previous_sibling("strong")), text(a)) for a in label.parent.parent.select("strong + a")
+    ]
+    require(len(top) == 4 and others and others[0] == top[-1])
+    order = top + others[1:]
+    expected = {r["program_number"]: r["horse_name"] for r in card["runners"]}
+    require(len(order) == len(expected) and dict(order) == expected)
+    entries = [
+        dict(
+            betting_interest_program_number=r["program_number"],
+            betting_interest_name=r["horse_name"],
+            jockey=r["jockey_name"],
+            trainer=r["trainer_name"],
+        )
+        for r in card["runners"]
+    ]
+    return docs, entries, [n for n, _ in order], clocks[0][1], clocks[1][1], kind, going
+
+
 def operator_result(store, event, target, expected_number, current=None):
     from .us_race_source import source_observation
 
@@ -345,33 +421,42 @@ def operator_result(store, event, target, expected_number, current=None):
     )
     if day > store.now.astimezone(ZoneInfo(store.route.timezone)).date():
         raise ValueError("not_published")
-    day_url = f"https://{HOSTS[track]}/racing-information/results/{day}/"
+    full_order = None
     archive = store.fetcher if isinstance(store.fetcher, OperatorArchive) else None
-    evidence = archive or store
-    card = evidence.get(day_url)
-    doc = parse_day(card["body"], track, day)
-    stake = select_stake(doc, target)
-    docs = {"schedule": card}
-    if track == "SA":
-        n, top, scratches, win, official_names = santa_anita(evidence, day, target, docs)
+    if track == "BEL":
+        require(not archive and store.route.timezone == "America/New_York")
+        docs, entries, full_order, scheduled, actual, kind, going = belmont_documents(
+            store, day, target, expected_number
+        )
+        n, top, scratches, official_names = int(expected_number), full_order[:4], {}, None
+        card = docs["schedule"]
     else:
-        official_names = {}
-        n, top, scratches, win = gulfstream(doc, stake)
-    require(type(n) is int and 1 <= n <= 16 and (not expected_number or expected_number == str(n)))
-    race = one(r for r in doc["racesApi"]["data"]["races"] if r["race_number"] == n)
-    require(race["pb_class"] == "Stakes" and race["race_breed"] == "TB")
-    distance = race["distance"]
-    require(
-        distance[-1] in "MF"
-        and sum(map(Fraction, distance[:-1].split())) * (8 if distance[-1] == "M" else 1)
-        == Fraction(target["distance_raw"])
-    )
-    entries = doc["entriesApi"]["data"][n - 1]
-    scheduled = datetime.combine(
-        day,
-        datetime.strptime(race["published_post_time"], "%I:%M%p").time(),
-        ZoneInfo(store.route.timezone),
-    )
+        day_url = f"https://{HOSTS[track]}/racing-information/results/{day}/"
+        evidence = archive or store
+        card = evidence.get(day_url)
+        doc = parse_day(card["body"], track, day)
+        stake = select_stake(doc, target)
+        docs = {"schedule": card}
+        if track == "SA":
+            n, top, scratches, win, official_names = santa_anita(evidence, day, target, docs)
+        else:
+            official_names = {}
+            n, top, scratches, win = gulfstream(doc, stake)
+        require(type(n) is int and 1 <= n <= 16 and (not expected_number or expected_number == str(n)))
+        race = one(r for r in doc["racesApi"]["data"]["races"] if r["race_number"] == n)
+        require(race["pb_class"] == "Stakes" and race["race_breed"] == "TB")
+        distance = race["distance"]
+        require(
+            distance[-1] in "MF"
+            and sum(map(Fraction, distance[:-1].split())) * (8 if distance[-1] == "M" else 1)
+            == Fraction(target["distance_raw"])
+        )
+        entries = doc["entriesApi"]["data"][n - 1]
+        scheduled = datetime.combine(
+            day,
+            datetime.strptime(race["published_post_time"], "%I:%M%p").time(),
+            ZoneInfo(store.route.timezone),
+        )
     if scheduled >= store.now:
         raise ValueError("not_published")
     identity = dict(track=track, date=str(day), race_number=n, name=target["race_name"])
@@ -382,7 +467,7 @@ def operator_result(store, event, target, expected_number, current=None):
         raise ValueError("not_published")
     chart = parse_chart(raw, identity)
     require(not chart["correction_marker"])
-    time_conflict = winning_times_conflict(win, chart["winning_time"])
+    time_conflict = not full_order and winning_times_conflict(win, chart["winning_time"])
     with pdfplumber.open(BytesIO(raw)) as pdf:
         heading = pdf.pages[-1].extract_text(x_tolerance=1.5).split("Value of Race")[0][:450]
     grade = "i" * int(target["grade"][1])
@@ -394,9 +479,12 @@ def operator_result(store, event, target, expected_number, current=None):
             key(heading.split("Purse")[0].rsplit(")", 1)[-1] + "Purse"),
         )
     )
-    result = reconcile(chart, entries, top, scratches, official_names)
+    result = reconcile(chart, entries, top, scratches, official_names, full_order=full_order)
+    if full_order:
+        require(going.casefold() == chart["going"].casefold())
+        result["surface"] = kind
     off = chart_actual_time(chart["off_time_raw"], scheduled=scheduled.isoformat(), identity=identity)
-    require(off)
+    require(off and (not full_order or belmont_time_matches(off, actual)))
     check_catalogue(target, result)
     if current:
         if (
@@ -412,7 +500,7 @@ def operator_result(store, event, target, expected_number, current=None):
     require(
         all(
             datetime.fromisoformat(v["fetched_at"]) >= finish
-            for v in [chart_doc, docs.get("recap", card)]
+            for v in [chart_doc, docs.get("recap", docs.get("nyra_result", card))]
         )
     )
     docs["chart"] = chart_doc
@@ -436,6 +524,8 @@ def operator_result(store, event, target, expected_number, current=None):
         now=store.now if archive else timezone.now(),
         operator_archive=archive,
     )
+    if full_order:
+        value["us_race_metadata"]["field_sources"]["surface"] = sources["nyra_result"]
     if time_conflict:
         if (event.source_refs.get("us_race_metadata") or {}).get("winning_time"):
             raise ValueError("us_winning_time_conflict")
