@@ -105,7 +105,10 @@ def read_review(event, route, now, fetch, target, source):
     check(all(datetime.fromisoformat(sources[k]["fetched_at"]) >= off for k in ("chart", "recap")))
 
     horses = {}
-    for entry in card.select("div.order-3:has(> div > a)"):
+    for entry in card.find_all("div", class_="order-3"):
+        # Soup Sieve 4 的 :has 不支持多级关系；保持两层都是直接子元素。
+        if not any(child.find("a", recursive=False) for child in entry.find_all("div", recursive=False)):
+            continue
         saddle = entry.parent.select_one('[class*="saddle-"]')
         if not saddle:
             check(entry.find_parent("footer") is not None)
