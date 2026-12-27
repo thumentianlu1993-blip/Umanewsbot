@@ -966,6 +966,7 @@
       "stable.test_hkjc_automation",
       "stable.test_france_automation",
       "stable.test_us_divisions",
+      "stable.test_us_nyra_archive",
       "stable.test_us_observation",
       "stable.test_us_polling",
       "stable.test_us_pre_race",
@@ -3163,6 +3164,12 @@
         "us_source_collection"
       ]
     },
+    "server/stable/test_us_nyra_archive.py": {
+      "label": "stable.test_us_nyra_archive",
+      "domains": [
+        "us_source_collection"
+      ]
+    },
     "server/stable/test_us_observation.py": {
       "label": "stable.test_us_observation",
       "domains": [
@@ -3780,6 +3787,7 @@
     "stable.test_us_flat_results": "django",
     "stable.test_us_prerelease": "django",
     "stable.test_us_divisions": "django",
+    "stable.test_us_nyra_archive": "django",
     "stable.test_us_observation": "django",
     "stable.test_us_polling": "django",
     "stable.test_us_pre_race": "django",

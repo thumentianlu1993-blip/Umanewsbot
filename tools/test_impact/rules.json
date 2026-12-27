@@ -1664,6 +1664,9 @@
     "server/stable/services/us_public_fields.py": [
       "us_source_collection"
     ],
+    "server/stable/services/us_nyra_archive.py": [
+      "us_source_collection"
+    ],
     "server/stable/services/us_race_source.py": [
       "us_source_collection"
     ],

@@ -1045,6 +1045,9 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             provenance['roster_evidence'] = value['roster_evidence']
         if route.provider == 'us_racing' and value.get('us_race_metadata'):
             provenance['us_race_metadata'] = value['us_race_metadata']
+            if value.get('result_source') == 'nyra_archive':
+                provenance['result_source'] = 'nyra_archive'
+                provenance['roster_evidence'] = value['roster_evidence']
             if value.get('result_source') == 'equibase':
                 provenance['result_source'] = 'equibase'
                 if value.get('roster_evidence'):
