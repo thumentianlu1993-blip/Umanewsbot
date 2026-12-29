@@ -1724,6 +1724,10 @@
     "docs/changes/us-online-field-gaps/ci-scope.json": [
       "infrastructure"
     ],
+    "server/stable/services/uk_result_clock.py": [
+      "uk_race_automation",
+      "race_results"
+    ],
     "server/stable/services/uk_sources.py": [
       "uk_race_automation"
     ],
@@ -1747,6 +1751,9 @@
     ],
     "server/stable/management/commands/run_uk_release.py": [
       "uk_race_automation"
+    ],
+    "docs/changes/uk-result-clock-20261229/ci-scope.json": [
+      "infrastructure"
     ],
     "docs/changes/uk-race-automation/ci-scope.json": [
       "infrastructure"
@@ -2247,6 +2254,7 @@
     "server/stable/views.py"
   ],
   "reviewed_change_scopes": [
+    "docs/changes/uk-result-clock-20261229/ci-scope.json",
     "docs/changes/us-date-only-cross-midnight-20261227/ci-scope.json",
     "docs/changes/japan-race-automation/ci-scope.json",
     "docs/changes/japan-race-public-fields/ci-scope.json",
