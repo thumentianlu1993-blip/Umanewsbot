@@ -65,3 +65,13 @@ class UKReleaseTests(TestCase):
     def test_tampered_archive_rejected(self):
         (self.root/'result.json').write_text('{}')
         with self.assertRaisesRegex(ValueError,'archive_digest'):self.run_package(apply=True)
+
+    def test_exact_pro_archive_still_replays_offline_after_window(self):
+        from datetime import timedelta
+        docs = json.loads((self.root/'archive.json').read_bytes())
+        docs['documents'][0]['url']='https://api.theracingapi.com/v1/racecards/rac_123/pro'
+        self.manifest['archive']=self.put('archive.json',docs)
+        spec=self.put('manifest.json',self.manifest)
+        with patch('stable.services.uk_collection._runtime_json',side_effect=AssertionError('offline')):
+            answer=execute(self.root/'manifest.json',spec['sha256'],now=NOW+timedelta(days=9))
+        self.assertEqual(answer['result_rows'],2)

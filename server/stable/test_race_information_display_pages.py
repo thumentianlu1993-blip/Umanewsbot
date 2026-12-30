@@ -493,3 +493,28 @@ class PublicGradeFilterParityTests(TestCase):
         self.assertEqual([e.pk for e in rows], [e.pk for e in targets[:2]])
         self.assertTrue(pagination['has_next'])
         self.assertTrue(all(event_grade_field(e).code=='G1' for e in rows))
+
+@override_settings(RACE_INFORMATION_NORMALIZED_DISPLAY_ENABLED=True)
+class HongKongSeasonDistanceTests(TestCase):
+    def test_2027_season_card_distance_across_public_pages(self):
+        event = RaceEvent.objects.create(year=2027,slug='hong-kong-chinese-club-challenge-cup-2027',
+            original_name='Chinese Club Challenge Cup (H)',chinese_name='华商会挑战杯',
+            country_region='hong_kong',racecourse='Sha Tin',grade_text='G3',normalized_grade='G3',
+            surface='turf',distance_text='1400m',local_date=date(2027,1,1),local_start_time=time(16,5),
+            timezone_name='Asia/Hong_Kong',race_datetime=datetime(2027,1,1,8,5,tzinfo=timezone.utc),
+            visibility_status='published',source_refs=dict(source_provider='HKJC',
+                source_url='https://racing.hkjc.com/contentAsset/api/getSeasonRaces',
+                source_scope='PatternRace',season_label='2026/27',source_authority='official'))
+        with patch('django.utils.timezone.now',return_value=datetime(2027,1,1,4,tzinfo=timezone.utc)):
+            for path in [event.public_path,'/races/','/']:
+                with self.subTest(path=path):
+                    response=self.client.get(path, {'year':'2027','when':'all','tab':'all'})
+                    self.assertContains(response,'华商会挑战杯')
+                    self.assertContains(response,'1400米')
+        from stable.services.race_information_display import event_fields
+        for change in ({'season_label':'2025/26'}, {'source_scope':'unknown'},
+                       {'source_url':'https://racing.hkjc.com.evil.invalid/contentAsset/api/getSeasonRaces'},
+                       {'unverified_distance_value':'1400m'}, {'field_units':{'distance_text':'mile'}}):
+            event.refresh_from_db()
+            event.source_refs.update(change)
+            self.assertNotEqual(event_fields(event)['distance'].text,'1400米')

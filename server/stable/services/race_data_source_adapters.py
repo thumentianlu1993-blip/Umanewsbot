@@ -1056,6 +1056,8 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                 provenance['source_url'] = value['acquisition_url']
         if route.provider=='the_racing_api' and route.region=='united_kingdom' and value.get('uk_race_metadata'):
             provenance['uk_race_metadata']=value['uk_race_metadata']
+            if value.get('uk_standard_card') and archive_receipt is None:
+                provenance['uk_standard_card'] = value['uk_standard_card']
         if archive_receipt is not None:
             provenance['archive_replay'] = match.evidence['archive_replay']
         france_basic = value.get('france_basic_v1') if route.provider=='geny' and route.region=='france' else None

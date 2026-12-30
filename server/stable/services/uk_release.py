@@ -43,6 +43,8 @@ def execute(path,expected_sha256,*,apply=False,restore=False,now=None):
     policy=load_multisource_policy(now=now)
     if not policy.valid(now) or policy.digest!=manifest['policy_digest']:raise ValueError('policy_drift')
     fetch=archive_fetch(path.parent,manifest['archive'])
+    # 仅封闭的已验摘要本地包可选择历史端点，缺页由 archive_fetch 拒绝。
+    fetch.uk_archive_urls = frozenset(d['url'] for d in read_bound(path.parent,manifest['archive'])['documents'])
     with transaction.atomic():
         previous=models.OperationLog.objects.filter(action_type=ACTION,target_type='manifest',target_id=digest).first()
         if previous:return dict(action='replay',manifest_sha256=digest,**json.loads(previous.detail)['report'])

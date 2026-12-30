@@ -36,7 +36,7 @@ class UKWorkflowTests(TestCase):
             p=patch(name,return_value=value);p.start();self.addCleanup(p.stop)
         self.source=models.RaceResultSourceIdentity.objects.create(event=self.event,source_key='the_racing_api',
             region_code='united_kingdom',identity_namespace=self.route.identity_namespace,external_race_id='rac_123',
-            canonical_url='https://api.theracingapi.com/v1/racecards/rac_123/pro',review_status='approved',
+            canonical_url='https://api.theracingapi.com/v1/racecards/rac_123/standard',review_status='approved',
             terms_status='approved',automation_allowed=True,proof_network_allowed=True,
             valid_until=datetime(2028,1,1,tzinfo=timezone.utc),registry_digest=self.route.digest)
 
@@ -411,3 +411,70 @@ class UKWorkflowTests(TestCase):
         self.assertEqual(list(self.event.revisions.values_list('pk', flat=True)), revisions)
         self.assertEqual(self.event.results.get(horse_number='1').margin, '.75')
         self.assertEqual(self.event.results.get(horse_number='2').finish_time, '-')
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_standard_cross_day_clock_uses_only_fresh_results(self):
+        self.publish()
+        self._clock_change()
+        requests = []
+        original = self.fetch
+        def next_day(url, **kwargs):
+            requests.append(url)
+            return original(url, **kwargs)
+        self.fetch = next_day
+        for minute in (1440, 1450):
+            report = self._check_result(minute, force=True)
+            self.assertTrue(report['processed'], report)
+        self.assertEqual(requests, ['https://api.theracingapi.com/v1/results/rac_123'] * 2)
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:15.89')
+        self.assertEqual(self.event.revisions.get(decision_reason='uk_clock_confirmed_twice').evidence_links.count(), 2)
+
+    def test_standard_corrupt_stored_card_stops_before_result_request(self):
+        from datetime import timedelta
+        self.publish()
+        obs = self.event.revisions.get(kind='result').primary_observation
+        data = obs.field_provenance
+        data['uk_standard_card']['card']['race_status']='declared'
+        models.RaceResultObservation.objects.filter(pk=obs.pk).update(field_provenance=data)
+        with self.assertRaisesRegex(ValueError, 'uk_result_card_invalid'):
+            fetch_bound_observation(event=self.event, route=self.route, now=NOW+timedelta(days=1),
+                                    fetcher=lambda *a,**kw:self.fail('no network'))
+
+    def test_standard_cold_start_next_day_fails_closed_without_card(self):
+        from datetime import timedelta
+        with self.assertRaisesRegex(ValueError, 'uk_result_card_missing'):
+            fetch_bound_observation(event=self.event, route=self.route, now=NOW+timedelta(days=1),
+                                    fetcher=lambda *a,**kw:self.fail('no network'))
+
+    def test_bad_card_receipt_releases_claim(self):
+        self.publish()
+        obs=self.event.revisions.get(kind='result').primary_observation
+        data=obs.field_provenance
+        for n,broken in enumerate([None,{},dict(card=None,document=None)]):
+            data['uk_standard_card']=broken
+            models.RaceResultObservation.objects.filter(pk=obs.pk).update(field_provenance=data)
+            report=self._check_result(1440+n*60,force=True)
+            self.assertFalse(report['processed'],report)
+            self.assertFalse(models.RaceEventLiveTracking.objects.get(event=self.event).active_attempt_token)
+
+    def test_verified_nr_survives_without_supplement_on_next_day(self):
+        from datetime import timedelta
+        from stable.services.uk_sources import supplement_numbers
+        self.card=card()
+        self.result=result()
+        def prior(value, **kw):
+            proof=dict(url='https://www.sportinglife.com/racing/results/2026-10-30/newmarket/123/example',
+                       sha256='c'*64, fetched_at=NOW.isoformat())
+            data=dict(race_summary=dict(date='2026-10-30',course_name='Newmarket',time='14:20',
+                        race_stage='WEIGHEDIN',ride_count=2),rides=[
+                        dict(horse=dict(name=r['horse_name']),ride_status='NONRUNNER' if i==3 else 'RUNNER',
+                             cloth_number=i,finish_position=r['reported_finish_position']) for i,r in enumerate(value['roster'],1)])
+            return supplement_numbers(value,data,source=proof),[proof]
+        with patch('stable.services.uk_collection._sl_numbers', side_effect=prior):
+            self.publish()
+        with patch('stable.services.uk_collection._sl_numbers', side_effect=AssertionError('unexpected network')):
+            for n in (10, 1440):
+                v=fetch_bound_observation(event=self.event,route=self.route,now=NOW+timedelta(minutes=n),fetcher=self.fetch)
+                self.assertTrue(v['roster_complete'])
+                self.assertEqual(v['roster'][-1]['number'],'3')
+                self.assertEqual(v['roster'][-1]['field_provenance']['number_source']['sha256'],'c'*64)

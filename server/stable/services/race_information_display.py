@@ -38,6 +38,12 @@ def _catalog_meter_profile(obj, refs):
     """已核验官方目录的 m 字段合同；不对裸数字或仅有地区的记录推断单位。"""
     region = value(obj, 'country_region') or value(obj, 'race_region')
     year = value(obj, 'year', None) or value(obj, 'race_year', None)
+    # 2026/27 同季跨公历年，按马会已登记的赛季目录及字段合同识别。
+    if (year == 2027 and region == 'hong_kong'
+            and refs.get('source_provider') == 'HKJC' and refs.get('source_authority') == 'official'
+            and refs.get('season_label') == '2026/27' and refs.get('source_scope') == 'PatternRace'
+            and refs.get('source_url') == 'https://racing.hkjc.com/contentAsset/api/getSeasonRaces'):
+        return 'hkjc_pattern_2627_meter_v1'
     if year != 2026:
         return ''
 

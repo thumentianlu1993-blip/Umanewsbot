@@ -90,6 +90,8 @@ def fetch_preview(event, *, route, now, fetcher):
     target=(event.source_refs or {}).get('us_target_v1',{})
     if target.get('local_date')!=str(event.local_date):raise ValueError('us_event_target_missing')
     store=ObservationStore(route=route,now=now,fetcher=fetcher)
+    from .us_race_source import bind_gulfstream_calendar
+    bind_gulfstream_calendar(event,target,store)
     day=date.fromisoformat(target['local_date'])
     if target.get('provider')=='nsa':
         document=nsa_preview(store,target)
