@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "base_sha": "256c8e21b4cd54ca4d150d7ce30134d67c9b63ac",
+  "base_sha": "b565ba914d6e62a360098f38f2de917e3a3ca533",
   "reason": "英国 TRA 仅对正式榜同源计时变动做短期复核与双证据修订。保留英国采集原有选测范围，增加共享调度、跨区调用、失败重试、赛果版本和公开投影回归。映射及本次清单包含工具链验证，未改变共享高风险默认规则。",
   "domains": [
     "france_race_automation",
@@ -73,8 +73,8 @@
     {
       "path": "tools/test_impact/rules.json",
       "status": "modified",
-      "before_hash": "dfea67e68d343c0b676e5c1f4830314f5d4f875e0672788a6a34c9ebf709c2ea",
-      "after_hash": "929f9207ffdd14cd5c9a6748e3fb5ff74cedd117edd3dd8a34dce29b20185865",
+      "before_hash": "fc2494b5fefe8a6e3f17309f374cf0d1c4651b928bd0566deddd8cda983bf5fb",
+      "after_hash": "a9e23735c19d68c0f0bf34a1a54fff4ff73168ed145fb3fff835ecc39e47fdfa",
       "before_mode": "100644",
       "after_mode": "100644"
     }
