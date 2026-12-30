@@ -153,6 +153,9 @@ def _time_fields(obj):
     from .race_public_time import public_time
     stamp = public_time(obj)
     raw = {key: value(obj, key, None) for key in ('local_date','local_start_time','race_datetime','timezone_name')}
+    if (value(obj, 'country_region') == 'united_states' and value(obj, 'status') == 'postponed'
+            and not stamp.day and (value(obj, 'source_refs') or {}).get('us_postponement_v1')):
+        return display_field(raw, '补赛日期待定'), display_field(raw, '开跑时间待定')
     state = 'conflict' if stamp.reason == 'time_conflict' else 'unknown' if stamp.reason == 'invalid_datetime' else 'missing'
     unknown = replace(display_field(raw, state=state, reason=stamp.reason), text='北京时间待定')
     return (display_field(raw, stamp.day.isoformat()) if stamp.day else unknown,
@@ -481,6 +484,28 @@ def _position(row, *, horse_record=False):
     return display_field(position, label, code=str(int(text)))
 
 
+def reviewed_winner_time(event, row):
+    """仅将已核准的比赛总用时关联到同版本唯一冠军。保留原始成绩单。"""
+    if (value(event, 'country_region') != 'united_states' or value(event, 'status') != 'finished'
+            or value(row, 'reported_finish_position') != 1 or value(row, 'running_status') != 'finished'
+            or value(row, 'finish_time') or value(row, 'public_finish_time')):
+        return ''
+    refs = value(event, 'source_refs') or {}
+    proof = refs.get('us_clock_review_v1') or {}
+    meta = refs.get('us_race_metadata') or {}
+    if (proof.get('winning_time') and proof.get('revision_id') and proof.get('external_race_id')
+            and meta.get('winning_time') in ('', None, proof['winning_time'])
+            and proof.get('chart', {}).get('sha256') == meta.get('source_sha256')
+            and proof.get('chart', {}).get('sha256') and proof.get('report', {}).get('sha256')
+            and proof.get('external_race_id') == meta.get('external_race_id')
+            and proof.get('event_id') == value(event, 'id') == value(row, 'event_id')
+            and proof.get('revision_id') == (value(row, 'source_refs') or {}).get('revision_id')
+            and proof.get('number') == value(row, 'horse_number')
+            and proof.get('winner') == value(row, 'horse_name')):
+        return proof['winning_time']
+    return ''
+
+
 def _result_time(row, raw):
     from .france_sources import geny_key
     refs = value(row, 'source_refs', {}) or {}
@@ -642,7 +667,14 @@ def prepare_context(context, *, force=False):
             add_name(e, 'name', raw_name, 'race', ctx)
         add_name(e, 'racecourse', value(source, 'racecourse'), 'racecourse', ctx)
     for e, row in rows:
-        attach(row, row_fields(row))
+        fields = row_fields(row)
+        if clock := reviewed_winner_time(e, row):
+            # 仅在已获准公开的冠军行与复核版本匹配时补充详情总用时。
+            # 不覆盖采集器管理的原始 metadata，避免同值回放擦除复核结果。
+            fields['finish_time'] = parse_display_time(clock)
+            if e is event:
+                value(e, 'public_display')['race_time'] = fields['finish_time']
+        attach(row, fields)
         ctx = source_context(row)
         event_ctx = source_context(e) if e is not None else {}
         for key in ('region', 'year'):
