@@ -3028,6 +3028,7 @@ def finish_multisource_claim(
     from stable.services.race_data_sync_enrollment import _multisource_manifest
 
     from .race_collection_failures import failure_state, retain_evidence, evidence_payload, delay, is_fault, safe_code
+    clock_review = success and reason_code == "uk_clock_review"
     reason_code = safe_code(reason_code) if not success else ""
     evidence = retain_evidence(evidence_payload(), now=now) if not success else None
     with transaction.atomic():
@@ -3047,6 +3048,7 @@ def finish_multisource_claim(
             checkpoint.last_attempt_at = now
             checkpoint.lock_version += 1
             if success:
+                last_success = checkpoint.last_success_at
                 checkpoint.last_success_at = now
                 checkpoint.consecutive_failures = 0
                 checkpoint.circuit_reason = ""
@@ -3058,6 +3060,18 @@ def finish_multisource_claim(
                 checkpoint.next_poll_at = calculate_multisource_next_poll(
                     event=event, kind=checkpoint.data_kind, now=now
                 )
+                if (checkpoint.next_poll_at and checkpoint.data_kind == "result"
+                        and checkpoint.source_key == "the_racing_api" and event.country_region == "united_kingdom"
+                        and (event.source_refs or {}).get("uk_target_v1") and event.result_confirmed_at
+                        and locked.control.current_result_revision_id
+                        and not locked.control.current_result_revision.supersedes_id):
+                    # 首发后约 10/20 分钟复核。第二轮才变化或常规长间隔轮询出现变化，
+                    # 只追加一次确认，不因计时反复跳变而持续加速。
+                    age = now - event.result_confirmed_at
+                    if (timedelta(0) <= age < timedelta(minutes=20)
+                            or (clock_review and (timedelta(minutes=20) <= age < timedelta(minutes=30)
+                                                  or (last_success and now - last_success >= timedelta(hours=1))))):
+                        checkpoint.next_poll_at = min(checkpoint.next_poll_at, now + timedelta(minutes=10))
                 if selected.get(checkpoint.data_kind) != binding_id:
                     selected[checkpoint.data_kind] = binding_id
                     alternate.pop(checkpoint.data_kind, None)

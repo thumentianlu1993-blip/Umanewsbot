@@ -53,6 +53,104 @@ class UKWorkflowTests(TestCase):
         outcome=run_multisource_claim(claim=claims[0],now=NOW,fetcher=self.fetch)
         self.assertTrue(outcome['processed'],outcome)
 
+    def _check_result(self, minutes, *, force=False):
+        from datetime import timedelta
+        at = NOW + timedelta(minutes=minutes)
+        with patch('django.utils.timezone.now', return_value=at):
+            claims = claim_multisource_events(event_ids=[self.event.pk], now=at, historical=force)
+            self.assertEqual(len(claims), 1)
+            return run_multisource_claim(claim=claims[0], now=at, fetcher=self.fetch)
+
+    def _clock_change(self):
+        self.result['winning_time_detail'] = '2m 15.89s'
+        for runner, value in zip(self.result['runners'], ['2:15.89', '2:16.10'], strict=True):
+            runner['time'] = value
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_uk_two_fresh_official_clocks_correct_the_whole_result(self):
+        from datetime import timedelta
+        self.publish()
+        old = self.event.revisions.get(kind='result')
+        self._clock_change()
+        first = self._check_result(10)
+        self.assertTrue(first['processed'], first)
+        self.assertNotIn('result', first['applied_kinds'])
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:35.89')
+        self.assertTrue(self._check_result(20)['processed'])
+        self.event.refresh_from_db()
+        revised = self.event.revisions.get(kind='result', decision_reason='uk_clock_confirmed_twice')
+        self.assertEqual(revised.supersedes_id, old.pk)
+        self.assertEqual(revised.evidence_links.count(), 2)
+        self.assertEqual(self.event.source_refs['uk_race_metadata']['winning_time_detail'], '2m 15.89s')
+        self.assertEqual(list(self.event.results.order_by('finish_position').values_list('finish_time', flat=True)),
+                         ['2:15.89', '2:16.10'])
+        with patch('django.utils.timezone.now', return_value=NOW + timedelta(minutes=20)):
+            self.assertContains(self.client.get(self.event.public_path), '2分15.89秒')
+        self.assertTrue(self._check_result(40, force=True)['processed'])
+        self.assertEqual(self.event.revisions.filter(kind='result').count(), 2)
+        self.event.live_tracking.refresh_from_db()
+        self.assertEqual(self.event.live_tracking.next_poll_at, NOW + timedelta(minutes=400))
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_uk_one_clock_or_one_cached_document_cannot_replace_results(self):
+        self.publish()
+        self._clock_change()
+        self.result['runners'][1]['time'] = '2:36.10'
+        self._check_result(10, force=True)
+        self._check_result(20, force=True)
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:35.89')
+        self._clock_change()
+        self._check_result(30, force=True)
+        self._check_result(30, force=True)
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:35.89')
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_uk_clock_does_not_replace_drifted_public_result(self):
+        self.publish()
+        self._clock_change()
+        self._check_result(10)
+        self.event.results.filter(horse_number='2').update(odds_value='7.00')
+        self._check_result(20)
+        self.assertEqual(self.event.results.get(horse_number='2').odds_value, '7.00')
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:35.89')
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=False)
+    def test_uk_clock_cannot_bypass_correction_switch(self):
+        self.publish()
+        self._clock_change()
+        for minute in (10, 20):
+            self._check_result(minute, force=True)
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:35.89')
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_uk_clock_cannot_oscillate_back(self):
+        from copy import deepcopy
+        self.publish()
+        old = deepcopy(self.result)
+        self._clock_change()
+        self._check_result(10)
+        self._check_result(20)
+        self.result = old
+        for minute in (30, 40):
+            self._check_result(minute, force=True)
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:15.89')
+
+    @override_settings(RACE_DATA_SYNC_CORRECTION_APPLY_ENABLED=True)
+    def test_uk_detail_only_is_not_support_and_late_change_gets_confirmation(self):
+        from datetime import timedelta
+        self.publish()
+        old = self.event.revisions.get(kind='result')
+        self.result['winning_time_detail'] = '2m 15.89s'
+        self.assertTrue(self._check_result(10)['processed'])
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.source_refs['uk_race_metadata']['winning_time_detail'], '2m 35.89s')
+        self.assertEqual(old.evidence_links.count(), 1)
+        self._clock_change()
+        self.assertTrue(self._check_result(20)['processed'])
+        self.assertTrue(self._check_result(30)['processed'])
+        self.assertEqual(self.event.results.get(horse_number='1').finish_time, '2:15.89')
+        self.assertEqual(self.event.live_tracking.next_poll_at, NOW + timedelta(minutes=390))
+
     def test_full_result_public_fields_and_idempotence(self):
         from stable.services.race_information_display import row_fields
         self.publish();self.event.refresh_from_db()

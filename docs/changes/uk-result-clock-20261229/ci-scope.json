@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "base_sha": "b565ba914d6e62a360098f38f2de917e3a3ca533",
+  "reason": "英国 TRA 仅对正式榜同源计时变动做短期复核与双证据修订。保留英国采集原有选测范围，增加共享调度、跨区调用、失败重试、赛果版本和公开投影回归。映射及本次清单包含工具链验证，未改变共享高风险默认规则。",
+  "domains": [
+    "france_race_automation",
+    "hkjc_source_acceptance",
+    "infrastructure",
+    "japan_race_automation",
+    "module:stable.test_france_public_fields",
+    "module:stable.test_france_release_handoff",
+    "module:stable.test_race_collection_failures",
+    "module:stable.test_race_data_sync_admission",
+    "module:stable.test_race_data_sync_pipeline_a",
+    "module:stable.test_race_data_sync_pipeline_a_postgres",
+    "module:stable.test_race_information_display",
+    "module:stable.test_race_information_display_pages",
+    "module:stable.test_race_multisource_conversion",
+    "module:stable.test_race_multisource_coverage",
+    "module:stable.test_race_multisource_enrollment",
+    "module:stable.test_race_multisource_identity",
+    "module:stable.test_race_multisource_postgres",
+    "module:stable.test_race_multisource_regions",
+    "module:stable.test_race_pre_race",
+    "race_parser",
+    "race_priority_lifecycle",
+    "race_results",
+    "race_timeliness_contracts",
+    "uk_race_automation",
+    "us_source_collection"
+  ],
+  "changes": [
+    {
+      "path": "server/stable/services/race_data_source_adapters.py",
+      "status": "modified",
+      "before_hash": "2a255395edd5e3a4cd0310df91a7913008e54d5eff984dc76b1557df40b527b2",
+      "after_hash": "7aac3a235458b371714eb0002e70d1b3c528608cd12e2371635573b9e435c5ac",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_control.py",
+      "status": "modified",
+      "before_hash": "98b8d5b17910e5b3711a9096f11caf5d71f43c19167d2934a7d0562f6b388e9d",
+      "after_hash": "6a860e949754b10e37b78fe740c8baad5de73d01aa7fb7899f4ea87655229bcf",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/race_data_sync_results.py",
+      "status": "modified",
+      "before_hash": "504231dd595bcfabc9140dddc707bef436fe2cce8a22069fb9bc5077664002b8",
+      "after_hash": "16925314c5a0aecf3da2eb0fffa230b012ce18e0e2afa078b55a4c43de6ad495",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/services/uk_result_clock.py",
+      "status": "added",
+      "before_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after_hash": "14ffb5d2019a2f532627935c344b2d7fb365177c6ee7cd0d0a3085ac2876b928",
+      "before_mode": null,
+      "after_mode": "100644"
+    },
+    {
+      "path": "server/stable/test_uk_workflow.py",
+      "status": "modified",
+      "before_hash": "edf74b0666acc64f15d338d57fdb1c652d9da2f46477edf740086a8cbb234543",
+      "after_hash": "3d354178247218547c86ed16e22307b0c723237f7807a13f664f79ae57897ec5",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    },
+    {
+      "path": "tools/test_impact/rules.json",
+      "status": "modified",
+      "before_hash": "fc2494b5fefe8a6e3f17309f374cf0d1c4651b928bd0566deddd8cda983bf5fb",
+      "after_hash": "a9e23735c19d68c0f0bf34a1a54fff4ff73168ed145fb3fff835ecc39e47fdfa",
+      "before_mode": "100644",
+      "after_mode": "100644"
+    }
+  ]
+}

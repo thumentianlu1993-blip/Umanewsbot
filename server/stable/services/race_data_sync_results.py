@@ -900,6 +900,13 @@ def apply_data_sync_result_observation(
                 )
             except (ValueError, TypeError):
                 same_facts = False
+            # 冠军明细在 metadata，不能让同值佐证或空白补时绕过整榜复核。
+            if uk_source(source) and terminal_phase:
+                published = ((event.source_refs or {}).get("uk_race_metadata") or {}).get("winning_time_detail")
+                proposed = (provenance.get("uk_race_metadata") or {}).get("winning_time_detail")
+                if (published and published != proposed and (same_facts or _only_missing_time_added(
+                        current_observation.normalized_payload, observation.normalized_payload))):
+                    return DataSyncResultApplyDecision("awaiting_confirmation", "uk_clock_partial", current.pk)
             if same_facts and not changed_winning_time:
                 if terminal_phase and project_current and lifecycle_trusted:
                     if us_source(source):
@@ -975,7 +982,19 @@ def apply_data_sync_result_observation(
             and current_observation.field_provenance.get("result_source") == "equibase"
             and provenance.get("result_source") != "equibase" and terminal_phase
             and _enriches_equibase_rows(_normalize_result_rows(current_observation.normalized_payload), rows))
-        authorized_replacement = correction_marked or priority_replacement or time_enrichment or primary_enrichment
+        clock_evidence = None
+        if (is_multisource and locked_claim and current_observation and uk_source(source)
+                and arbitration.apply and lifecycle_trusted and project_current and correction_apply_enabled
+                and observation.result_phase == models.RaceResultPhase.OFFICIAL):
+            from .uk_result_clock import clock_review
+            clock_change, clock_evidence = clock_review(
+                event=event, current=current, prior=current_observation, candidate=observation,
+                checkpoints=locked_claim.checkpoints, facts=_result_facts, now=now,
+            )
+            if clock_change and not clock_evidence:
+                return DataSyncResultApplyDecision("awaiting_confirmation", "uk_clock_review", current.pk)
+        authorized_replacement = (correction_marked or priority_replacement or time_enrichment
+                                  or primary_enrichment or clock_evidence is not None)
         if (
             current is not None
             and authorized_replacement
@@ -1132,6 +1151,7 @@ def apply_data_sync_result_observation(
                 content_sha256=content_sha256,
                 source_authority=candidate_source_class,
                 decision_reason=(
+                    "uk_clock_confirmed_twice" if clock_evidence else
                     "correction_marker_missing"
                     if correction_conflict
                     else "not_granted_source"
@@ -1231,6 +1251,11 @@ def apply_data_sync_result_observation(
                 observation=observation,
                 role="primary",
             )
+
+            if clock_evidence:
+                models.RaceEventRevisionEvidence.objects.create(
+                    revision=revision, observation=clock_evidence, role="supporting"
+                )
 
         projected = may_project
         if projected:

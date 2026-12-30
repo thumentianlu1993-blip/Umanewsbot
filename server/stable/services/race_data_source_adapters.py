@@ -1023,6 +1023,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
         if value["external_race_id"] != binding.source_identity.external_race_id:
             raise ValueError("source_identity_changed")
         applied = []
+        review_reason = ""
         hashes = {}
         provenance = dict(
             provider=route.provider,
@@ -1116,9 +1117,13 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
             )
             if not complete_result:
                 raise ValueError("result_incomplete")
-            if projected.action not in ("applied", "replayed"):
+            # 首次计时变化仅保存 observation 和 checkpoint，不计为已发布。
+            if projected.action in ("applied", "replayed"):
+                applied.append("result")
+            elif projected.action == "awaiting_confirmation":
+                review_reason = projected.reason_code
+            else:
                 raise ValueError(projected.reason_code or "result_not_applied")
-            applied.append("result")
             hashes["result"] = value["raw_sha256"]
         # Schedule/card uses the existing audited writer, with exact capabilities from the claim.
         remaining = set(claim.data_kinds) - {"result"}
@@ -1249,7 +1254,7 @@ def run_multisource_claim(*, claim, now, fetcher=None, archive_receipt=None):
                     "applied_kinds": applied,
                 }
         decision = finish_multisource_claim(
-            claim=claim, now=timezone.now(), success=True, observation_hashes=hashes
+            claim=claim, now=timezone.now(), success=True, observation_hashes=hashes, reason_code=review_reason
         )
         return {
             "processed": decision.action == "complete",
