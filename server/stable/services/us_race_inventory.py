@@ -44,6 +44,25 @@ def reconcile_inventory(flat_calendar, nsa_rows, events, *, start, end, reviewed
         targets=[e for e in events if e['year']==year and
                  e.get('source_refs',{}).get('track_code')==r['venue'] and
                  name_key(e['original_name'])==name_key(alias['event_name'] if alias else r['race_name'])]
+        # 整卡取消后，旧目录不能把原赛日重新写回。跨年同名也可能是下一届，
+        # 只提出原赛事供复核，等明确补赛公告绑定原届次后再允许改期。
+        pending = []
+        for item in events:
+            refs = item.get('source_refs') or {}
+            notice = refs.get('us_postponement_v1')
+            if (notice and refs.get('track_code') == r['venue']
+                    and name_key(item['original_name']) == name_key(alias['event_name'] if alias else r['race_name'])
+                    and (item['year'] == year or notice['original_date'] <= r['local_date'] <= notice['through'])):
+                pending.append(item)
+        if pending:
+            if (len(pending) != 1 or any(t['id'] != pending[0]['id'] for t in targets)
+                    or (alias and alias['event_id'] != pending[0]['id'])
+                    or pending[0]['source_refs']['us_postponement_v1']['grade'] != r['grade']):
+                raise ValueError('us_makeup_identity_conflict')
+            planned.append(dict(source=r, existing_event_id=pending[0]['id'], action='review_makeup',
+                                date_before=None, date_change=True, alias_evidence=None,
+                                production_identity_granted=False))
+            continue
         if len(targets)>1:
             raise ValueError('us_inventory_multiple_events')
         event=targets[0] if targets else None
@@ -57,7 +76,9 @@ def reconcile_inventory(flat_calendar, nsa_rows, events, *, start, end, reviewed
             production_identity_granted=False))
     counts=Counter(r['existing_event_id'] for r in planned if r['existing_event_id'] is not None)
     for row in planned:
-        if counts[row['existing_event_id']]>1:
+        if row['action'] == 'review_makeup':
+            row['write_event_id'] = None
+        elif counts[row['existing_event_id']]>1:
             # 例如Glen Cove两个分场：不能把两个结果都写入同一个旧年度赛事。
             row['action']='split_occurrences_required'
             row['write_event_id']=None

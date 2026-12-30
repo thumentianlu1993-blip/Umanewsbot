@@ -624,3 +624,42 @@ class USMonitorGapTests(TestCase):
                         dict(local_date='2026-11-21'),dict(venue='FH'),dict(race_name='AL CUP')]:
             with self.subTest(changes=changes),self.assertRaises(ValueError):
                 nsa_target_card(raw,{**target,**changes})
+
+class USAuditedUpdates(TestCase):
+    def test_postponed_meeting_never_reuses_old_date_or_creates_new_edition(self):
+        from stable.services.us_race_inventory import reconcile_inventory
+        from stable.services.race_information_display import event_fields
+        from stable.services.us_polling import next_poll
+        from types import SimpleNamespace
+        from datetime import datetime, timezone
+        pending = dict(id=42, year=2026, original_name='Example S.', local_date=None,
+                       country_region='united_states', status='postponed',
+                       source_refs={'track_code':'SA', 'us_postponement_v1':{
+                           'original_date':'2026-12-31','through':'2027-06-20','grade':'G3'}})
+        self.assertIn('待定', event_fields(pending)['date'].text)
+        self.assertIsNone(next_poll(event=SimpleNamespace(**pending),kind='result',now=datetime.now(timezone.utc)))
+        for day in ('2026-12-20','2026-12-31','2027-01-18'):
+            row = dict(candidate_key='a',grade='G3',race_name='Example S.',local_date=day,venue='SA')
+            item = reconcile_inventory({'items':[row],'unresolved':[]},[],[pending],
+                                       start=day,end=day)['targets'][0]
+            self.assertEqual(item['action'],'review_makeup')
+            self.assertEqual(item['existing_event_id'],42)
+            self.assertIsNone(item['write_event_id'])
+
+    def test_reviewed_clock_only_fills_winner_of_matching_revision(self):
+        from stable.services.race_information_display import reviewed_winner_time
+        event = dict(id=42, country_region='united_states',status='finished',
+                     source_refs={'us_clock_review_v1':dict(event_id=42, revision_id=17, chart={'sha256':'a'*64}, report={'sha256':'b'*64},
+                        external_race_id='SA:2026-12-26:11',winner='Bless Her',number='1',winning_time='2:00.09'),
+                        'us_race_metadata':dict(external_race_id='SA:2026-12-26:11',source_sha256='a'*64,winning_time='')})
+        row = dict(event_id=42,horse_name='Bless Her',horse_number='1',reported_finish_position=1,
+                   running_status='finished',finish_time='',source_refs={'revision_id':17})
+        self.assertEqual(reviewed_winner_time(event,row),'2:00.09')
+        for change in (dict(reported_finish_position=2),dict(horse_number='2'),dict(horse_name='Other'),
+                       dict(finish_time='2:00.08'),dict(event_id=49),dict(source_refs={'revision_id':19})):
+            self.assertFalse(reviewed_winner_time(event,{**row,**change}))
+        event['source_refs']['us_race_metadata']['source_sha256']='d'*64
+        self.assertFalse(reviewed_winner_time(event,row))
+        event['source_refs']['us_race_metadata']['source_sha256']='a'*64
+        event['source_refs']['us_race_metadata']['winning_time']='2:00.07'
+        self.assertFalse(reviewed_winner_time(event,row))

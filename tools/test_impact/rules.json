@@ -1967,6 +1967,9 @@
     "docs/changes/us-race-automation/equibase-result-evidence.json": [
       "us_source_collection"
     ],
+    "docs/changes/sa-postponement-clock-20261230/ci-scope.json": [
+      "us_source_collection"
+    ],
     "docs/changes/us-date-only-cross-midnight-20261227/ci-scope.json": [
       "module:stable.test_race_section_gaps"
     ],
@@ -2247,6 +2250,7 @@
     "server/stable/views.py"
   ],
   "reviewed_change_scopes": [
+    "docs/changes/sa-postponement-clock-20261230/ci-scope.json",
     "docs/changes/us-date-only-cross-midnight-20261227/ci-scope.json",
     "docs/changes/japan-race-automation/ci-scope.json",
     "docs/changes/japan-race-public-fields/ci-scope.json",
