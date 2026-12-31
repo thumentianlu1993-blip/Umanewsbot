@@ -1,6 +1,6 @@
 """美国赛前候选与正式卡发现；使用现有租约、候选和身份登记。"""
 from .us_public_fields import blocking_multisource_manual_locks
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -84,12 +84,61 @@ def retained_card_preview(event, *, target, store):
     return preview_document(dict(data=value, source={k:doc[k] for k in ('url','sha256','fetched_at')}), target=target)
 
 
+class _PreviewFailure(ValueError):
+    """目录层会把异常转成文本。只转存可公开的来源主机、阶段和有限错误码。"""
+
+    def __init__(self, errors, fetch_errors):
+        from urllib.parse import urlsplit
+        from .race_collection_failures import category, safe_code
+
+        priority = ('access', 'configuration', 'identity', 'parser', 'network',
+                    'incomplete', 'waiting', 'not_published')
+        self.sources = []
+        codes = []
+        deadlines = []
+        for issue in errors:
+            url = issue.get('source', '')
+            if url in fetch_errors:
+                code, deadline = fetch_errors[url]
+                stage = 'wait' if category(code) == 'waiting' else 'fetch'
+                if isinstance(deadline, datetime) and timezone.is_aware(deadline):
+                    deadlines.append(deadline)
+            else:
+                code = safe_code(issue.get('reason'))
+                if not code.startswith('us_'):
+                    code = 'source_parse_failed'
+                stage = 'validate' if code in {'us_source_url_rejected', 'us_single_event_request_limit'} else 'parse'
+            self.sources.append(dict(host=urlsplit(url).hostname or '', stage=stage, reason=code))
+            if stage == 'validate':
+                code = 'us_route_rejected'
+            elif stage == 'fetch' and category(code) == 'parser':
+                # 非成功 HTTP 状态、响应头和大小校验失败均未进入解析器。
+                code = 'transport_failed'
+            codes.append(code)
+        self.retry_after = max(deadlines, default=None)
+        super().__init__(min(codes, key=lambda code: priority.index(category(code))))
+
+
 def fetch_preview(event, *, route, now, fetcher):
     from .us_race_source import ObservationStore
     from .us_prerelease_collection import collect_prerace, nsa_preview
     target=(event.source_refs or {}).get('us_target_v1',{})
     if target.get('local_date')!=str(event.local_date):raise ValueError('us_event_target_missing')
-    store=ObservationStore(route=route,now=now,fetcher=fetcher)
+    gp = target.get("provider") == "gulfstream_2027"
+    fetch_errors = {}
+
+    def fetch(url, **kwargs):
+        try:
+            return fetcher(url, **kwargs)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            from .race_collection_failures import safe_code
+            if isinstance(exc, pre.JraFetchError):
+                fetch_errors[url] = safe_code(str(exc)), exc.retry_after
+            else:
+                fetch_errors[url] = 'transport_failed', None
+            raise
+
+    store=ObservationStore(route=route,now=now,fetcher=fetch if gp else fetcher)
     from .us_race_source import bind_gulfstream_calendar
     bind_gulfstream_calendar(event,target,store)
     day=date.fromisoformat(target['local_date'])
@@ -100,22 +149,45 @@ def fetch_preview(event, *, route, now, fetcher):
         return preview_document(document,target=target)
     try:
         retained = retained_card_preview(event, target=target, store=store)
-    except (KeyError, TypeError, IndexError) as exc:
-        raise ValueError('us_retained_card_schema') from exc
+    except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
+        schema_error = isinstance(exc, (KeyError, TypeError, IndexError))
+        if gp:
+            # 留存卡路径仅访问一个经校验的地址，解析异常也可能包含原文（例如坏时间）。
+            url = next(iter(fetch_errors or store.docs), '')
+            code = 'us_retained_card_schema' if schema_error else str(exc)
+            raise _PreviewFailure([dict(source=url, reason=code)], fetch_errors) from exc
+        if schema_error:
+            raise ValueError('us_retained_card_schema') from exc
+        raise
     if retained is not None:
         return retained
     report=collect_prerace(store,start=day,end=day,target_keys={target['candidate_key']},
         flat_report=dict(start=day.isoformat(),end=day.isoformat(),results=[],sources=[]))
     target_rows=[r for r in report['targets'] if r['candidate_key']==target['candidate_key']]
     if len(target_rows)!=1:raise ValueError('us_preview_target_missing')
+    if gp:
+        from .race_collection_failures import safe_code
+        # 奖金页不提供出马表。其 Retry-After 由该主机独立执行，不推迟其他来源的赛卡。
+        for check in report.get('schedule_checks', []):
+            if check.get('status') == 'check_failed':
+                code = safe_code(check.get('reason'))
+                if not code.startswith('us_schedule_'):
+                    code = 'source_parse_failed'
+                check['reason'] = fetch_errors.get(check['url'], (code, None))[0]
     choices=[]
+    rejected=[]
     for index in target_rows[0]['documents']:
         document=report['documents'][index]
         if document['data']['source_stage'] not in RANK:continue
         try:choices.append(preview_document(document,target=target))
-        except ValueError:continue
+        except ValueError as exc:
+            if gp:
+                rejected.append(dict(source=document['source']['url'], reason=str(exc)))
     if not choices:
-        if report['errors'] or target_rows[0]['errors']:raise ValueError('us_preview_source_check_failed')
+        issues = report['errors'] + target_rows[0]['errors']
+        if gp and (issues or rejected):
+            raise _PreviewFailure(issues + rejected, fetch_errors)
+        if issues:raise ValueError('us_preview_source_check_failed')
         stage = 'not_published' if target_rows[0].get('card_status') == 'not_published' else 'coverage_unverified'
         return dict(stage=stage,items=[],source={},local_date=target['local_date'],schedule=target_rows[0].get('schedule'),schedule_checks=report.get('schedule_checks',[]))
     choices.sort(key=lambda p:(RANK[p['stage']],p['source']['fetched_at']),reverse=True)
@@ -250,5 +322,7 @@ def discover_us_pre_race(*, now, policy=None, fetcher=None, clock=timezone.now):
             from .race_collection_failures import capture_exception
             capture_exception(exc)
             reason=str(exc)[:150];errors.append({'event_id':event.pk,'reason':reason})
+            if isinstance(exc, _PreviewFailure):
+                claim = dict(claim, us_source_failures=exc.sources)
             pre.finish_pre_race(claim,now=clock(),reason=reason,retry_after=getattr(exc,'retry_after',None))
     return dict(checked=checked,errors=errors)

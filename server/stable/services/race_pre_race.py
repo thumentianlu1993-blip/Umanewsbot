@@ -220,6 +220,8 @@ def _finish_locked(event, claim, now, reason='', retry_after=None, outcome_reaso
     if reason or outcome_reason:
         diagnostic = failure_state(state.get('failure_diagnostic'), reason=reason or outcome_reason, now=now,
                                    parser_version=claim['source'])
+        if claim['source'] == 'us_pre_race_v1' and claim.get('us_source_failures'):
+            diagnostic['sources'] = claim['us_source_failures']
         state['failure_diagnostic'] = diagnostic
         failures = min(int(state.get('failures', 0))+1, 8) if diagnostic['fault'] else 0
         old_floor = timedelta(minutes=min(180, 5 * 2**max(0, failures-1))) if diagnostic['fault'] else timedelta(minutes=5)
