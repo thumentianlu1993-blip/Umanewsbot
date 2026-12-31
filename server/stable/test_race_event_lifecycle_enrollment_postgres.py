@@ -42,8 +42,9 @@ def _close_thread_connections() -> None:
 
 
 def _make_event(*, slug: str) -> RaceEvent:
+    local_date = django_timezone.localdate() + timedelta(days=1)
     return RaceEvent.objects.create(
-        year=2026,
+        year=local_date.year,
         slug=slug,
         original_name="PG Enrollment Test",
         chinese_name="PG 纳管测试",
@@ -56,7 +57,7 @@ def _make_event(*, slug: str) -> RaceEvent:
         priority="P0",
         visibility_status="published",
         timezone_name="Asia/Tokyo",
-        local_date=django_timezone.localdate() + timedelta(days=1),
+        local_date=local_date,
     )
 
 
