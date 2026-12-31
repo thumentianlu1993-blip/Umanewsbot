@@ -250,3 +250,230 @@ class GulfstreamCalendarTests(TestCase):
     def test_gp_registration_does_not_grant_chart_fallback(self):
         from .services.equibase_lookup import chart_target
         self.assertIsNone(chart_target(self.event,self.now+timedelta(days=2),'GP:2027-01-02:9'))
+
+    def run_directories(self, usracing, sporting, *, now=None, old_failures=0, transport=None, calendar=b"<html></html>"):
+        from types import SimpleNamespace
+        from .services.us_pre_race import discover_us_pre_race
+        from .services.us_stakes_schedule import GP, USR
+        sl = 'https://www.sportinglife.com/racing/racecards'
+        now = now or datetime(2027, 1, 2, 17, tzinfo=timezone.utc)
+        if old_failures:
+            self.event.source_refs['pre_race_checks'] = {US: {
+                'failures': old_failures, 'reason': 'us_preview_source_check_failed',
+                'failure_diagnostic': {'category': 'parser', 'category_attempts': 45},
+            }}
+            self.event.save()
+        pages = {USR: usracing, sl: sporting, GP: calendar}
+        calls = []
+
+        def fetch(url, **kwargs):
+            calls.append(url)
+            self.assertIn(url, pages)
+            if transport:
+                return transport(url, **kwargs)
+            if isinstance(pages[url], Exception):
+                raise pages[url]
+            return pages[url]
+
+        policy = SimpleNamespace(valid=lambda t: True, routes=[self.route])
+        result = discover_us_pre_race(now=now, policy=policy, clock=lambda: now, fetcher=fetch)
+        self.assertEqual((result['checked'], calls), (1, [USR, sl, GP]))
+        self.event.refresh_from_db()
+        state = pre._state(self.event, US)
+        self.assertFalse(state.get('lease_token'))
+        self.assertFalse(self.event.runners.exists() or self.event.results.exists())
+        self.assertFalse(self.event.data_candidates.exists() or self.event.source_identities.exists())
+        self.assertIsNone(self.event.race_datetime)
+        return state
+
+    def test_gp_transport_and_open_circuit_are_not_parser_errors(self):
+        now = datetime(2026, 12, 31, 4, 47, tzinfo=timezone.utc)
+        # 线上未留存首个请求的 HTTP 码，模拟传输错误，不能假定 403。
+        state = self.run_directories(pre.JraFetchError('jra_transport_failed'),
+                                     pre.JraFetchError('jra_host_circuit_open', now + timedelta(minutes=4)),
+                                     now=now, old_failures=8)
+        diag = state['failure_diagnostic']
+        self.assertEqual((diag['category'], diag['category_attempts']), ('network', 1))
+        self.assertEqual([(s['host'], s['reason']) for s in diag['sources']], [
+            ('usracing.com', 'jra_transport_failed'),
+            ('www.sportinglife.com', 'jra_host_circuit_open')])
+        self.assertEqual(datetime.fromisoformat(state['next_poll_at']), now + timedelta(hours=3))
+
+    def test_gp_waiting_does_not_carry_three_hour_fault_penalty(self):
+        now = datetime(2027, 1, 2, 17, tzinfo=timezone.utc)
+        state = self.run_directories(pre.JraFetchError('snapshot_lease_busy'),
+                                     pre.JraFetchError('jra_host_circuit_open', now + timedelta(minutes=22)),
+                                     now=now, old_failures=8)
+        self.assertEqual(state['failure_diagnostic']['category'], 'waiting')
+        self.assertEqual(state['failures'], 0)
+        self.assertEqual([s['stage'] for s in state['failure_diagnostic']['sources']], ['wait', 'wait'])
+        self.assertEqual(datetime.fromisoformat(state['next_poll_at']), now + timedelta(minutes=22))
+        self.assertIsNone(pre.claim_pre_race(event_id=self.event.pk, source=US, now=now+timedelta(minutes=21)))
+        self.assertIsNotNone(pre.claim_pre_race(event_id=self.event.pk, source=US, now=now+timedelta(minutes=22)))
+
+    def test_gp_source_access_and_latest_retry_after_survive_aggregation(self):
+        now = datetime(2027, 1, 2, 17, tzinfo=timezone.utc)
+        after = now + timedelta(hours=4)
+        state = self.run_directories(pre.JraFetchError('jra_http_403', now + timedelta(minutes=20)),
+                                     pre.JraFetchError('jra_http_429', after), now=now)
+        diag = state['failure_diagnostic']
+        self.assertEqual(diag['category'], 'access')
+        self.assertTrue(diag['needs_attention'])
+        self.assertEqual(datetime.fromisoformat(state['next_poll_at']), after)
+
+    def test_gp_corrupt_directory_stays_parser_fault(self):
+        state = self.run_directories(b'<html></html>', b'<html>unrecognized</html>')
+        diag = state['failure_diagnostic']
+        self.assertEqual(diag['category'], 'parser')
+        self.assertEqual(diag['sources'], [
+            {'host': 'www.sportinglife.com', 'reason': 'us_sl_payload_missing', 'stage': 'parse'}])
+
+    def test_gp_empty_published_directory_is_unverified(self):
+        state = self.run_directories(b'<html></html>',
+            b'<script id="__NEXT_DATA__">{"props":{"pageProps":{"meetings":[]}}}</script>')
+        self.assertEqual(state['reason'], 'coverage_unverified')
+        self.assertEqual(state['failures'], 0)
+
+    def offline_transport(self, now):
+        from tempfile import TemporaryDirectory
+        from .test_race_data_sync_providers import RaceDataTransportCapacityTests
+
+        settings = dict(RaceDataTransportCapacityTests._overridden_settings)
+        settings.update(RACE_DATA_RAW_ARTIFACT_ROOTS=(self.enterContext(TemporaryDirectory()),),
+                        RACE_DATA_RAW_DAILY_PROVIDER_REGION_REQUESTS=4,
+                        RACE_DATA_MULTISOURCE_DISCOVERY_ENABLED=True, US_BROWSER_URL='')
+        self.enterContext(override_settings(**settings))
+        self.enterContext(patch('django.utils.timezone.now', return_value=now))
+
+    def test_gp_shared_snapshot_circuit_stops_before_http_and_calendar_is_reused(self):
+        import requests
+        from .services.race_data_source_adapters import fetch_source_page
+        from .services.us_stakes_schedule import GP, USR
+        now = datetime(2026, 12, 31, 4, 47, tzinfo=timezone.utc)
+        from unittest.mock import MagicMock
+        self.offline_transport(now)
+        budget = models.RaceLiveHostBudget.objects.create(host='www.sportinglife.com',
+            min_interval_ms=2000, circuit_open_until=now + timedelta(minutes=4), consecutive_failures=1935)
+        response = MagicMock(status_code=200, headers={'Content-Type': 'text/html'})
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [b'<html></html>']
+        get = self.enterContext(patch('requests.get', side_effect=[requests.ConnectionError(), response]))
+        state = self.run_directories(None, None, now=now, transport=fetch_source_page)
+        self.assertEqual([s['reason'] for s in state['failure_diagnostic']['sources']],
+                         ['jra_transport_failed', 'jra_host_circuit_open'])
+        budget.refresh_from_db()
+        self.assertEqual(budget.consecutive_failures, 1935)
+        self.assertEqual(fetch_source_page(GP, route=self.route, now=now), b'<html></html>')
+        self.assertEqual([call.args[0] for call in get.call_args_list], [USR, GP])
+
+    def test_gp_fetch_validation_is_not_a_parse_attempt_and_does_not_leak_details(self):
+        state = self.run_directories(pre.JraFetchError('jra_http_302'), OSError('sensitive /details'))
+        diag = state['failure_diagnostic']
+        self.assertEqual(diag['category'], 'network')
+        self.assertEqual([s['reason'] for s in diag['sources']], ['jra_http_302', 'transport_failed'])
+        self.assertNotIn('sensitive', str(state))
+
+    def test_gp_verified_card_wins_despite_secondary_failure_and_keeps_original_numbers(self):
+        import json
+        from .services.us_pre_race import fetch_preview
+        from .services.us_stakes_schedule import GP, USR
+
+        def page(**fields):
+            return ('<script id="__NEXT_DATA__">' + json.dumps({'props': {'pageProps': fields}}) + '</script>').encode()
+
+        race = dict(date='2027-01-02', time='21:48', name='Race 10 - Mr Prospector Stakes - Grade 3',
+                    race_summary_reference={'id': 123456}, course_name='Gulfstream', race_stage='DECLARED', ride_count=3)
+        course = dict(name='Gulfstream', country={'long_name': 'United States'})
+        directory = page(meetings=[dict(meeting_summary=dict(course=course, date=race['date']), races=[race])])
+        rides = [dict(horse={'name': 'Example ' + name, 'age': 4}, jockey={'name': 'J'}, trainer={'name': 'T'},
+                      cloth_number=n, draw_number=n, handicap='8-6', ride_status='RUNNER' if n != 4 else 'WITHDRAWN')
+                 for n, name in [(1, 'One'), (2, 'Two'), (4, 'Four'), (10, 'Ten')]]
+        sl = 'https://www.sportinglife.com/racing/racecards'
+        pages = {sl: directory, GP: b'<html></html>',
+                 sl + '/2027-01-02/gulfstream/racecard/123456/race-10-mr-prospector-stakes-grade-3':
+                     page(race=dict(race_summary=race, rides=rides))}
+
+        def fetch(url, **kwargs):
+            if url == USR:
+                raise pre.JraFetchError('jra_transport_failed')
+            self.assertIn(url, pages)
+            return pages[url]
+
+        result = fetch_preview(self.event, route=self.route, now=self.now, fetcher=fetch)
+        self.assertTrue(result['final_card'])
+        self.assertEqual((result['race_number'], result['off_time']), ('10', '2027-01-02T16:48:00-05:00'))
+        self.assertEqual([(r['horse_number'], r['running_status']) for r in result['items']],
+                         [('1', 'declared'), ('2', 'declared'), ('4', 'scratched'), ('10', 'declared')])
+
+    def test_gp_retained_card_fetch_failure_sanitized_and_keeps_retry_after(self):
+        from types import SimpleNamespace
+        from .services.us_pre_race import discover_us_pre_race
+        card = 'https://www.sportinglife.com/racing/racecards/2027-01-02/gulfstream/racecard/123456/race-10-example'
+        previous = dict(stage='declared_card', source={'url': card})
+        self.event.source_refs['us_pre_race_checks'] = previous
+        self.event.save()
+        policy = SimpleNamespace(valid=lambda t: True, routes=[self.route])
+        after = self.now + timedelta(hours=5)
+
+        def fetch(url, **kwargs):
+            self.assertEqual(url, card)
+            raise pre.JraFetchError('sensitive /details', after)
+
+        result = discover_us_pre_race(now=self.now, policy=policy, clock=lambda: self.now, fetcher=fetch)
+        self.event.refresh_from_db()
+        state = pre._state(self.event, US)
+        self.assertNotIn('sensitive', str([result, state]))
+        self.assertEqual(state['failure_diagnostic']['category'], 'network')
+        self.assertEqual(datetime.fromisoformat(state['next_poll_at']), after)
+        self.assertEqual(self.event.source_refs['us_pre_race_checks'], previous)
+
+    def test_gp_supplementary_purse_failure_is_redacted_not_a_card_failure(self):
+        state = self.run_directories(b'<html></html>',
+            b'<script id="__NEXT_DATA__">{"props":{"pageProps":{"meetings":[]}}}</script>',
+            calendar=OSError('sensitive /details'))
+        self.assertEqual(state['reason'], 'coverage_unverified')
+        checks = self.event.source_refs['us_pre_race_checks']['schedule_checks']
+        self.assertNotIn('sensitive', str(checks))
+        self.assertEqual([c['reason'] for c in checks if c['status'] == 'check_failed'],
+                         ['us_schedule_table', 'transport_failed'])
+
+    def test_gp_purse_host_retry_after_cannot_be_bypassed_or_block_other_hosts(self):
+        import requests
+        from unittest.mock import MagicMock
+        from .services.race_data_source_adapters import fetch_source_page
+        from .services.us_stakes_schedule import GP
+        now = datetime(2027, 1, 2, 17, tzinfo=timezone.utc)
+        self.offline_transport(now)
+        response = MagicMock(status_code=429, headers={'Retry-After': '14400'})
+        response.__enter__.return_value = response
+        get = self.enterContext(patch('requests.get', side_effect=[requests.ConnectionError(),
+            requests.ConnectionError(), response]))
+        state = self.run_directories(None, None, now=now, transport=fetch_source_page)
+        due = datetime.fromisoformat(state['next_poll_at'])
+        self.assertLess(due, now + timedelta(hours=4))
+        with patch('django.utils.timezone.now', return_value=due), self.assertRaises(pre.JraFetchError) as error:
+            fetch_source_page(GP, route=self.route, now=due)
+        self.assertEqual(str(error.exception), 'jra_host_rate_limited')
+        self.assertEqual(error.exception.retry_after, now + timedelta(hours=4))
+        self.assertEqual(get.call_count, 3)
+
+    def test_gp_retained_card_invalid_timestamp_does_not_expose_raw_value(self):
+        import json
+        from types import SimpleNamespace
+        from .services.us_pre_race import discover_us_pre_race
+
+        card = 'https://www.sportinglife.com/racing/racecards/2027-01-02/gulfstream/racecard/123456/race-10-example'
+        self.event.source_refs['us_pre_race_checks'] = dict(stage='declared_card', source={'url': card})
+        self.event.save()
+        summary = dict(name='Race 10 - Mr Prospector Stakes', race_summary_reference={'id': 123456},
+                       date='2027-01-02', time='sensitive /details')
+        value = {'props': {'pageProps': {'race': {'race_summary': summary}}}}
+        body = '<script id="__NEXT_DATA__">' + json.dumps(value) + '</script>'
+        policy = SimpleNamespace(valid=lambda t: True, routes=[self.route])
+        result = discover_us_pre_race(now=self.now, policy=policy, clock=lambda: self.now,
+                                      fetcher=lambda url, **kw: body)
+        self.event.refresh_from_db()
+        state = pre._state(self.event, US)
+        self.assertNotIn('sensitive', str([result, state]))
+        self.assertEqual(state['reason'], 'source_parse_failed')
+        self.assertEqual(state['failure_diagnostic']['sources'][0]['stage'], 'parse')
