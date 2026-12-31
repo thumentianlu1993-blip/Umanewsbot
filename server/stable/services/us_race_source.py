@@ -79,6 +79,7 @@ class ObservationStore:
     """一次单场请求内复用字节；跨请求复用由受审fetcher的共享快照处理。"""
     def __init__(self, *, route, now, fetcher, max_requests=24):
         self.route,self.now,self.fetcher=route,now,fetcher
+        self.gulfstream_calendar=None
         self.docs={}
         self.archive_program_urls=getattr(fetcher,'archive_program_urls',())
         self.max_requests=max_requests
@@ -107,6 +108,39 @@ class ObservationStore:
         pass
 
 
+def bind_gulfstream_calendar(event, target, store):
+    """主办方已归档赛历只用于定位。绝不补造 TOBA 行、出走数或场号。"""
+    from .us_racing_sources import candidate
+    if target.get('provider') != 'gulfstream_2027':
+        return
+    refs = event.source_refs
+    if (event.country_region != 'united_states' or event.racecourse != 'Gulfstream Park'
+            or event.timezone_name != 'America/New_York' or store.route.timezone != event.timezone_name
+            or not store.route.valid(store.now) or 'GP' not in store.route.venue_aliases
+            or event.local_date.year != 2027 or event.grade_text not in ('G1','G2','G3')
+            or refs.get('source_cache_sha256') != GP_SHA or refs.get('source_url') != GP_URL
+            or refs.get('calendar_2027_release_package') != GP_RELEASE
+            or target != candidate('gulfstream_2027',venue='GP',local_date=str(event.local_date),
+                race_name=event.original_name,grade=event.grade_text,race_kind='flat',source_url=GP_URL,raw_sha256=GP_SHA)):
+        raise ValueError('us_calendar_source_conflict')
+    store.gulfstream_calendar = dict(target,field_size_raw='',winner='')
+
+
+GP_SHA = '50401f224ae9cc145d7153316cd4721a922b0336f6aae4cc397075b831486acf'
+GP_URL = 'https://www.gulfstreampark.com/assets/71tzd15sgbj0/47ZaQ9AZ9oM3p7wVWfKu68/0504385d33a16ebe7ec175d49dcf7d0e/26-27_ChampMeet_Stakes_Schedule-v3.pdf'
+GP_RELEASE = '99f9e7d6a0db62442f0a5b6bf6ef23b61f569401a83407ed2c641214569ebf7f'
+
+
+def single_gp_calendar(store, start, end, target_keys):
+    row = store.gulfstream_calendar if isinstance(store,ObservationStore) else None
+    if row is None:
+        return None
+    if not (start == end and row['local_date'] == start.isoformat()
+            and target_keys == {row['candidate_key']} and row['provider'] == 'gulfstream_2027'):
+        raise ValueError('us_calendar_source_conflict')
+    return row
+
+
 def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=None):
     if kind != 'result':
         from .us_pre_race import fetch_preview, card_observation
@@ -121,6 +155,7 @@ def fetch_us_observation(*, event, route, now, fetcher, kind, source_identity=No
         from .us_nyra_archive import read_review
         return read_review(event, route, now, fetcher, binding, source_identity)
     store=ObservationStore(route=route,now=now,fetcher=fetcher)
+    bind_gulfstream_calendar(event,binding,store)
     day=date.fromisoformat(binding['local_date'])
     expected_number = str(binding.get("race_number") or (binding.get("source_race_id") if binding["provider"] != "nsa" else "") or "")
     if source_identity is not None:

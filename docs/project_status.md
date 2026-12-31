@@ -3535,3 +3535,9 @@ P0 马信息补全专项的模型交接文档见
 - 14:34Z provider 返回 8 名完赛马，但原始 terminal marker 缺失，系统仅记录 provisional observation 和
   immutable shadow revision，canonical results/publication 仍为 0；14:40Z、14:56Z 幂等重试后下一 poll
   为 15:11:01Z。真实 official projection/public 与 correction 周期仍未完成，自动监控继续。
+
+## 2026-12-30 独立候选（未上线）
+
+- 英国 TRA Standard已完成离线实现，待授权与现场验收。
+- 湾流 2027 赛历识别已完成离线实现，待授权与现场验收。
+- 香港跨年赛季距离已完成离线实现，待授权与现场验收。

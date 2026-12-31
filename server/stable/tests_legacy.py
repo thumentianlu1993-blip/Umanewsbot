@@ -20193,6 +20193,8 @@ class PublicListNavigationTests(TestCase):
         self.assertContains(expired, '默认列表')
         self.assertNotIn('return_nav=', self.back_href(expired))
 
+    # 固定赛前一小时，避免 upcoming 按 CI 当天过滤掉 12 月 28 日的测试赛事。
+    @patch('stable.views.timezone.now', new=lambda: PublicUpcomingWeekTests.now - timedelta(hours=1))
     def test_unicode_and_long_ascii_cursor_roundtrip_final_hrefs_fit_real_http_budget(self):
         import random
         from django.http import QueryDict

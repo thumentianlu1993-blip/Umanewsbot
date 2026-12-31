@@ -187,3 +187,66 @@ class USBoundPreviewGapTests(SimpleTestCase):
         target=dict(venue='BEL',local_date='2026-11-21',race_name='PEBBLES S.',source_race_id='8')
         with self.assertRaisesMessage(ValueError,'us_retained_card_identity'):
             retained_card_preview(event,target=target,store=store)
+
+
+@override_settings(**{**USPreRaceTests._overridden_settings,
+    'RACE_DATA_SYNC_ENABLED_FIELDS':('participants.horse_name','us_basic.prize')})
+class GulfstreamCalendarTests(TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from .services.us_race_source import GP_RELEASE, GP_SHA, GP_URL
+        from .services.us_racing_sources import candidate
+        self.now=datetime(2027,1,1,14,tzinfo=timezone.utc)
+        self.target=candidate('gulfstream_2027',venue='GP',local_date='2027-01-02',race_name='Mr. Prospector',
+            grade='G3',race_kind='flat',source_url=GP_URL,raw_sha256=GP_SHA)
+        self.event=models.RaceEvent.objects.create(year=2027,slug='gp-2027',country_region='united_states',
+            racecourse='Gulfstream Park',original_name='Mr. Prospector',timezone_name='America/New_York',
+            local_date=date(2027,1,2),grade_text='G3',visibility_status='published',
+            source_refs=dict(us_target_v1=self.target,source_url=GP_URL,source_cache_sha256=GP_SHA,calendar_2027_release_package=GP_RELEASE))
+        self.route=SimpleNamespace(valid=lambda now:True,permits_url=lambda url:True,timezone='America/New_York',
+            venue_aliases={'GP':['Gulfstream Park']},operator='US',provider='us_racing',region='united_states',
+            digest='a'*64,identity_namespace='test',parser_version='test')
+
+    def test_final_card_and_schedule_attach_to_reviewed_calendar(self):
+        from .services.us_pre_race import fetch_preview
+        claim=pre.claim_pre_race(event_id=self.event.pk,source=US,now=self.now)
+        source=dict(url='https://www.sportinglife.com/racing/racecards/2027-01-02/gulfstream/1/race-9',
+            sha256='a'*64,fetched_at=self.now.isoformat())
+        data=dict(source_stage='declared_card',roster_complete=True,race_number='9',local_date='2027-01-02',
+            off_time='2027-01-02T14:00:00-05:00',runners=[dict(horse_name='Example One',program_number='1')])
+        schedule={**self.target,'prize_amount':'150000','prize_currency':'USD','prize_stage':'announced',
+            'source_class':'official','source':dict(source,url='https://www.gulfstreampark.com/racing-information/stakes/2025-04-29/')}
+        answer=dict(targets=[dict(candidate_key=self.target['candidate_key'],documents=[0],schedule=schedule)],
+            documents=[dict(data=data,source=source)])
+        with patch('stable.services.us_prerelease_collection.collect_prerace',return_value=answer):
+            payload=fetch_preview(self.event,route=self.route,now=self.now,fetcher=self.fail)
+        self.assertTrue(complete(claim,payload=payload,route=self.route,now=self.now))
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.prize_amount,150000)
+        self.assertEqual(self.event.identity_keys.get().key_payload['race_number'],'9')
+        self.assertFalse(self.event.results.exists())
+
+    def test_directory_start_uses_pinned_gp_and_no_toba_or_equibase(self):
+        from .services.us_race_source import fetch_us_observation
+        from .services.us_flat_collection import DRF_INDEX
+        calls=[]
+        def get(url,**kwargs):
+            calls.append(url)
+            self.assertNotIn('toba.org',url)
+            self.assertNotIn('equibase',url)
+            raise ValueError('fixture_stop')
+        with self.assertRaisesRegex(ValueError,'fixture_stop'):
+            fetch_us_observation(event=self.event,route=self.route,now=self.now+timedelta(days=1),fetcher=get,kind='result')
+        self.assertEqual(calls,[DRF_INDEX])
+
+    def test_wrong_evidence_date_grade_or_number_stops_before_network(self):
+        from .services.us_pre_race import fetch_preview
+        for field,value in [('local_date','2027-01-03'),('grade','G1'),('source_race_id','8'),
+                            ('race_name','Other'),('raw_sha256','a'*64),('venue','SA'),('field_size_raw','2')]:
+            self.event.source_refs['us_target_v1']=dict(self.target,**{field:value})
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,'us_calendar_source_conflict|us_event_target_missing'):
+                fetch_preview(self.event,route=self.route,now=self.now,fetcher=self.fail)
+
+    def test_gp_registration_does_not_grant_chart_fallback(self):
+        from .services.equibase_lookup import chart_target
+        self.assertIsNone(chart_target(self.event,self.now+timedelta(days=2),'GP:2027-01-02:9'))

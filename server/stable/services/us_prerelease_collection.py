@@ -301,7 +301,11 @@ def collect_prerace(store, *, start, end, flat_report, target_keys=None):
             store.reject(doc);raise
         store.accept(doc)
         return value,doc
-    for year in range(start.year,end.year+1):
+    from .us_race_source import single_gp_calendar
+    scheduled = single_gp_calendar(store, start, end, target_keys)
+    if scheduled is not None:
+        targets.append(scheduled)
+    for year in (() if scheduled is not None else range(start.year, end.year+1)):
         url=f'https://toba.org/graded-stakes/{year}-races/'
         value,_=read(url,lambda raw:parse_toba_calendar(raw,url=url))
         targets.extend(calendar_window_rows(value,start=start.isoformat(),end=end.isoformat()))

@@ -73,7 +73,7 @@ class UKIdentityRecoveryTests(TestCase):
     def fetch(self, url, **kwargs):
         if '/results/' in url:
             return json.dumps(self.result)
-        if '/v1/racecards/pro?' in url:
+        if '/v1/racecards/standard?' in url:
             return json.dumps({'racecards': [self.card], 'total': 1})
         return json.dumps(self.card)
 
@@ -307,6 +307,10 @@ class UKIdentityRecoveryTests(TestCase):
     def test_cross_midnight_discovery_still_uses_original_reviewed_date(self):
         from datetime import timedelta
         from unittest.mock import patch
+        # 英国当日完成独立赛卡和首发，跨日只允许复用有证据的卡。
+        report = discover_multisource_events(now=NOW, policy=self.policy, fetcher=self.fetch)
+        first = claim_multisource_events(event_ids=[self.event.pk], now=NOW, historical=True)
+        self.assertTrue(run_multisource_claim(claim=first[0], now=NOW, fetcher=self.fetch)['processed'])
         later = NOW + timedelta(days=1)
         with patch('django.utils.timezone.now', return_value=later):
             report = discover_multisource_events(now=later, policy=self.policy, fetcher=self.fetch)
@@ -321,7 +325,7 @@ class UKIdentityRecoveryTests(TestCase):
         duplicate = deepcopy(self.card)
         duplicate['race_id'] = 'rac_456'
         def fetch(url, **kwargs):
-            if '/v1/racecards/pro?' in url:
+            if '/v1/racecards/standard?' in url:
                 return json.dumps({'racecards': [self.card, duplicate], 'total': 2})
             return self.fetch(url, **kwargs)
         report = discover_multisource_events(now=NOW, policy=self.policy, fetcher=fetch)

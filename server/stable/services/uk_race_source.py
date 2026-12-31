@@ -17,9 +17,12 @@ def source_observation(payload,*,route,now):
     for doc in docs:
         require_sha(doc['sha256'])
         if not route.permits_url(doc['url']) or aware(doc['fetched_at'])>now:raise ValueError('uk_document_invalid')
-    if primary not in sources or api_url('card',race_id=external) not in sources:
+    card_url = payload.get('uk_archive_card_url',api_url('card',race_id=external))
+    if card_url not in {api_url('card',race_id=external),f'https://api.theracingapi.com/v1/racecards/{external}/pro'}:
+        raise ValueError('uk_document_invalid')
+    if primary not in sources or card_url not in sources:
         # 列表返回的完整卡必须绑定其实际原件，不伪装成请求过单场 URL。
-        if result or not any('/v1/racecards/pro?' in url or '/v1/racecards/big-races?' in url for url in sources):
+        if result or not any('/v1/racecards/standard?' in url or '/v1/racecards/big-races?' in url for url in sources):
             raise ValueError('uk_document_missing')
         if primary not in sources:raise ValueError('uk_primary_document_missing')
     rows=payload['roster']
@@ -30,7 +33,8 @@ def source_observation(payload,*,route,now):
         roster_sha256=canonical_sha([(r['external_runner_id'],r['number'],r['horse_name']) for r in rows]))
     return dict(provider=route.provider,region=route.region,identity_namespace=route.identity_namespace,
         operator=route.operator,external_race_id=external,canonical_url=primary,
-        fetched_at=min(aware(doc['fetched_at']) for doc in docs).isoformat(),
+        fetched_at=sources[primary]['fetched_at'] if result else min(aware(doc['fetched_at']) for doc in docs).isoformat(),
+        **({'uk_standard_card':payload['uk_standard_card']} if 'uk_standard_card' in payload else {}),
         raw_sha256=canonical_sha({url:doc['sha256'] for url,doc in sources.items()}),parser_version=route.parser_version,
         venue_key=_venue(payload['course'],route),local_date=payload['local_date'],timezone=route.timezone,
         meeting_session='',race_number='',raw_names=[payload['race_name']],off_time=payload['off_time'],
@@ -50,7 +54,8 @@ def validate_final_roster(value):
     if (value.get('provider'),value.get('region'),value.get('parser_version'))!=('the_racing_api','united_kingdom',PARSER_VERSION):return False
     proof=value.get('roster_evidence',{});sources=proof.get('sources',{});external=value['external_race_id']
     if (proof.get('kind')!='uk_card_result_roster' or proof.get('row_count')!=len(value['roster'])
-            or api_url('card',race_id=external) not in sources or api_url('result',race_id=external) not in sources
+            or not {api_url('card',race_id=external),f'https://api.theracingapi.com/v1/racecards/{external}/pro'}.intersection(sources)
+            or api_url('result',race_id=external) not in sources
             or proof.get('roster_sha256')!=canonical_sha([(r['external_runner_id'],r['number'],r['horse_name']) for r in value['roster']])):
         return False
     for source in sources.values():require_sha(source['sha256'])

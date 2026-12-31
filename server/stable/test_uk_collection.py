@@ -36,7 +36,7 @@ class UKCollectionTests(TestCase):
         value=fetch_payload(event=event(),route=route(),now=NOW,fetcher=fetch)
         self.assertEqual(len(value['roster']),2)
         self.assertEqual(value['result_phase'],'official')
-        self.assertEqual(calls,['https://api.theracingapi.com/v1/racecards/rac_123/pro','https://api.theracingapi.com/v1/results/rac_123'])
+        self.assertEqual(calls,['https://api.theracingapi.com/v1/racecards/rac_123/standard','https://api.theracingapi.com/v1/results/rac_123'])
         self.assertEqual(len(value['source_documents']),2)
 
     def test_entry_is_preview_only(self):
@@ -109,7 +109,7 @@ class UKPaidRuntimeTransportTests(SimpleTestCase):
     def test_paid_urls_reach_pinned_http_transport(self):
         from stable.services import race_live_source_proof as service
         urls = [api_url('card', race_id='rac_123'), api_url('result', race_id='rac_123'),
-                api_url('cards', day='2026-11-13'), api_url('cards', day='2026-11-13', skip=180),
+                api_url('cards', day='tomorrow'), api_url('cards', day='tomorrow', skip=180),
                 api_url('big', start='2026-11-13', end='2027-01-12')]
         for url in urls:
             with self.subTest(url=url), patch.object(service, '_resolve_public_addresses', return_value=['8.8.8.8']), \
@@ -125,6 +125,7 @@ class UKPaidRuntimeTransportTests(SimpleTestCase):
                        RACE_DATA_MULTISOURCE_APPLY_ENABLED=True,
                        RACE_DATA_SYNC_ENABLED_PROVIDERS=('the_racing_api',),
                        RACE_DATA_SYNC_ENABLED_REGIONS=('united_kingdom',))
+    @patch.dict('os.environ', UMAFANS_UK_STANDARD_ROUTE_SHA256='a'*64)
     def test_runtime_json_keeps_real_response_validation_and_transport(self):
         from stable.services import race_live_source_proof as service
         from stable.services import race_data_sync_providers as providers
@@ -139,18 +140,18 @@ class UKPaidRuntimeTransportTests(SimpleTestCase):
                 patch.object(service, '_read_secret', return_value=('offline', 'offline')), \
                 patch.object(service, '_resolve_public_addresses', return_value=['8.8.8.8']), \
                 patch.object(service, '_PinnedHTTPSConnection', return_value=self._connection()):
-            value = _runtime_json(api_url('cards', day='2026-11-13'), route=route(), now=NOW)
+            value = _runtime_json(api_url('cards', day='tomorrow'), route=route(), now=NOW)
         self.assertEqual(value['response'], {'racecards': [], 'total': 0})
         self.assertEqual(len(value['raw_sha256']), 64)
 
     def test_paid_route_rejects_outside_scope_before_dns(self):
         from stable.services import race_live_source_proof as service
-        url = api_url('cards', day='2026-11-13')
+        url = api_url('cards', day='tomorrow')
         requests = [('uk_paid', url.replace('region_codes=gb', 'region_codes=ire')),
                     ('uk_paid', url.replace('limit=20', 'limit=500')),
                     ('uk_paid', url.replace('skip=0', 'skip=200')),
                     ('uk_paid', url.replace('skip=0', 'skip=1')),
-                    ('uk_paid', url.replace('2026-11-13', '2026-02-30')),
+                    ('uk_paid', url.replace('tomorrow', 'yesterday')),
                     ('uk_paid', url+'&region_codes=gb'), ('uk_paid', url+'&extra=1'),
                     ('uk_paid', url.replace('https:', 'http:')),
                     ('uk_paid', url.replace('api.theracingapi.com', 'example.com')),
@@ -167,7 +168,7 @@ class UKPaidRuntimeTransportTests(SimpleTestCase):
             resolver.assert_not_called()
 
 class UKDiscoveryRecoveryTests(TestCase):
-    def test_steeple_chase_name_and_past_day_recover_same_identity(self):
+    def test_steeple_chase_name_and_evening_recover_same_identity(self):
         from datetime import timedelta
         e=event();e.source_refs['uk_target_v1']={'name_keys':['betfairchase','lancashirechase']}
         e.original_name='Betfair Lancashire Chase'
@@ -177,11 +178,11 @@ class UKDiscoveryRecoveryTests(TestCase):
         def fetch(url,**kwargs):
             calls.append(url)
             return r if '/results/' in url else c if '/rac_123/' in url else {'racecards':[c],'total':1}
-        value=fetch_payload(event=e,route=route(),now=NOW+timedelta(days=1),fetcher=fetch)
+        value=fetch_payload(event=e,route=route(),now=NOW+timedelta(hours=7),fetcher=fetch)
         self.assertEqual(value['result_phase'],'official')
         self.assertEqual(value['external_race_id'],'rac_123')
         from stable.services.uk_race_source import source_observation, validate_final_roster
-        normalized=source_observation(value,route=route(),now=NOW+timedelta(days=1))
+        normalized=source_observation(value,route=route(),now=NOW+timedelta(hours=7))
         self.assertTrue(validate_final_roster(normalized))
         self.assertEqual(len(calls),3)
 
@@ -232,8 +233,8 @@ def cheltenham_case(route, now):
     prior = deepcopy(card)
     prior.update(race_status='declared', field_size='7')
     next(r for r in prior['runners'] if r['number'] == 'NR')['number'] = '3'
-    url = api_url('cards', day=prior['date'])
-    document = dict(url=url, sha256='a' * 64, fetched_at='2026-12-09T11:41:02+00:00')
+    url = api_url('cards', day='tomorrow')
+    document = dict(url=url, sha256='a' * 64, fetched_at='2026-12-10T11:41:02+00:00')
     declared = source_observation(dict(parse_card(prior), primary_source_url=url,
         source_documents=[document]), route=route, now=now)
     return card, result, declared
@@ -341,3 +342,50 @@ class UKRetainedResultTests(TestCase):
             next(r for r in document['runners'] if r['number'] == '2')['number'] = '01'
         with self.assertRaisesRegex(ValueError, 'uk_duplicate_number'):
             self.collect()
+
+class StandardWindowTests(TestCase):
+    def test_discovery_uses_london_day_and_no_pro(self):
+        from datetime import timedelta
+        for offset, term in [(0,'day=today'), (1,'day=tomorrow'), (2,'/big-races?')]:
+            e=event()
+            e.source_refs['uk_target_v1'].pop('external_race_id')
+            calls=[]
+            def empty(url, **kw):
+                calls.append(url)
+                return {'racecards': [], 'total': 0}
+            fetch_payload(event=e,route=route(),now=NOW-timedelta(days=offset),fetcher=empty)
+            self.assertIn(term,calls[0])
+            self.assertFalse(any('/pro' in u for u in calls))
+            self.assertEqual(len(calls),len(set(calls)))
+
+    def test_missing_archive_does_not_query_yesterday_or_use_declared(self):
+        from datetime import timedelta
+        calls=[]
+        with self.assertRaisesRegex(ValueError, 'uk_result_card_missing'):
+            fetch_payload(event=event(),route=route(),now=NOW+timedelta(days=1),
+                          fetcher=lambda url, **kw:calls.append(url))
+        self.assertEqual(calls, [])
+
+    def test_legacy_plan_cannot_reach_network_or_read_secrets(self):
+        from stable.services.uk_collection import _runtime_json
+        from stable.services import race_live_source_proof as service
+        for digest in ('', 'b'*64):
+            with patch.dict('os.environ', UMAFANS_UK_STANDARD_ROUTE_SHA256=digest), patch.object(service, '_read_secret') as read:
+                with self.assertRaisesRegex(ValueError, 'uk_standard_permission_missing'):
+                    _runtime_json(api_url('card',race_id='rac_123'),route=route(),now=NOW)
+                read.assert_not_called()
+        for path in ('/v1/racecards/rac_123/pro','/v1/racecards/pro'):
+            self.assertFalse(service._is_allowlisted_uk_paid_request(endpoint_name='uk_paid',path=path,query=''))
+
+    def test_future_mislabeled_result_never_triggers_single_card(self):
+        from datetime import timedelta
+        e=event()
+        e.source_refs['uk_target_v1'].pop('external_race_id')
+        calls=[]
+        def future(url, **kw):
+            calls.append(url)
+            return {'racecards':[card()],'total':1}
+        with self.assertRaisesRegex(ValueError, 'uk_result_before_day'):
+            fetch_payload(event=e,route=route(),now=NOW-timedelta(days=5),fetcher=future)
+        self.assertEqual(len(calls),1)
+        self.assertIn('/big-races?',calls[0])

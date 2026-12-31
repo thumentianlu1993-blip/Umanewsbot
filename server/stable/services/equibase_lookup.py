@@ -135,6 +135,8 @@ def chart_target(event, now, external_id=None):
         return None
     refs = event.source_refs or {}
     binding = refs.get("us_target_v1") or {}
+    if binding.get("provider") == "gulfstream_2027":
+        return None  # 新赛历登记不授予 Equibase 权限。
     track = binding.get("venue")
     if (
         track not in VENUES

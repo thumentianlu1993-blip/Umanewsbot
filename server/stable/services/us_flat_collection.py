@@ -215,7 +215,11 @@ def collect_flat_results(store, *, start, end, program_sources=None, target_keys
         if not any(s['url'] == url for s in sources):
             sources.append({k:v for k,v in doc.items() if k != 'body'})
         return value, doc
-    for year in range(start.year, end.year+1):
+    from .us_race_source import single_gp_calendar
+    scheduled = single_gp_calendar(store, start, end, target_keys)
+    if scheduled is not None:
+        targets.append(scheduled)
+    for year in (() if scheduled is not None else range(start.year, end.year+1)):
         url = f'https://toba.org/graded-stakes/{year}-races/'
         data, _ = read_parse(url, lambda body: parse_toba_calendar(body, url=url))
         targets.extend(r for r in data['items'] if r['grade'] in {'G1','G2','G3'} and start.isoformat() <= r['local_date'] <= end.isoformat())

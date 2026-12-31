@@ -730,23 +730,24 @@ def _is_allowlisted_uk_paid_request(*, endpoint_name: str, path: str, query: str
     """英国已批准付费端点；保留 GB、分页和 60 天发现窗口边界。"""
     if endpoint_name != "uk_paid":
         return False
-    if re.fullmatch(r"/v1/(?:results/rac_[0-9]+|racecards/rac_[0-9]+/pro)", path):
+    if re.fullmatch(r"/v1/(?:results/rac_[0-9]+|racecards/rac_[0-9]+/standard)", path):
         return not query
-    if path not in {"/v1/racecards/pro", "/v1/racecards/big-races"}:
+    if path not in {"/v1/racecards/standard", "/v1/racecards/big-races"}:
         return False
     try:
         pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
         params = dict(pairs)
-        dates = {"date"} if path == "/v1/racecards/pro" else {"start_date", "end_date"}
+        dates = {"day"} if path == "/v1/racecards/standard" else {"start_date", "end_date"}
         if (len(pairs) != len(params) or set(params) != {"region_codes", "limit", "skip"} | dates
                 or params["region_codes"] != "gb" or params["limit"] != "20"
                 or params["skip"] not in {str(skip) for skip in range(0, 200, 20)}):
             return False
+        if path == "/v1/racecards/standard":
+            return params['day'] in ('today','tomorrow')
         parsed_dates = {key: date.fromisoformat(params[key]) for key in dates}
         if any(value.isoformat() != params[key] for key, value in parsed_dates.items()):
             return False
-        return (path == "/v1/racecards/pro"
-                or 0 <= (parsed_dates["end_date"] - parsed_dates["start_date"]).days <= 60)
+        return 0 <= (parsed_dates["end_date"] - parsed_dates["start_date"]).days <= 60
     except ValueError:
         return False
 
