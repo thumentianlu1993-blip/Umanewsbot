@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit, parse_qs
 from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
+from lxml import etree
 
 
 def text(node):
@@ -54,22 +55,40 @@ def catalogue(rows):
         conflicts=conflicts, production_identity_granted=False)
 
 
+def directory_root(value):
+    # 截断的目录可能恰好丢失同名第二场，不能用前半部分推断唯一身份。
+    if not value or '\x00' in value:
+        raise ValueError('us_directory_incomplete')
+    parser = etree.HTMLParser(no_network=True, remove_comments=True)
+    root = etree.HTML(value, parser=parser)
+    if root is None or parser.error_log.filter_from_fatals():
+        raise ValueError('us_directory_incomplete')
+    etree.strip_elements(root, 'script', 'style', 'template', with_tail=False)
+    return root
+
+
+def directory_text(node, separator=' '):
+    return separator.join(part.strip() for part in node.itertext() if part.strip())
+
+
 def parse_toba_calendar(raw, *, url):
     parsed = urlsplit(url)
     year = re.fullmatch(r'/graded-stakes/(\d{4})-races/', parsed.path)
     if not year or parsed.scheme != 'https' or parsed.netloc != 'toba.org' or parsed.query or parsed.fragment:
         raise ValueError('us_calendar_url')
-    soup = _html(raw)
-    tables = [t for t in soup.select('table') if [text(c) for c in t.select('thead th')] ==
+    # 目录会在一个 Worker 内反复解析。原件只计算一次摘要，行结果不保留 DOM 引用。
+    proof = evidence(raw, url)
+    root = directory_root(_complete_html(raw))
+    tables = [t for t in root.iter('table') if [directory_text(c) for c in t.findall('.//thead//th')] ==
               ['Track','Date','Division','Stake','Gr','Age','Sex','Dis','Sur','Field','Total Purse','Winner']]
     if len(tables) != 1:
         raise ValueError('us_calendar_headers')
     rows = []
-    for tr in tables[0].select('tbody tr'):
-        cells = tr.find_all('td', recursive=False)
+    for tr in tables[0].iterfind('.//tbody//tr'):
+        cells = tr.findall('td')
         if len(cells) != 12:
             raise ValueError('us_calendar_row')
-        values = [text(c) for c in cells]
+        values = [directory_text(c) for c in cells]
         if not values[0] or not values[3]:
             raise ValueError('us_calendar_identity')
         if values[1].lower() == 'not run':
@@ -82,7 +101,7 @@ def parse_toba_calendar(raw, *, url):
             if day.year != int(year[1]):
                 raise ValueError('us_calendar_year')
         grade = 'G' + values[4] if values[4] in {'1','2','3'} else values[4]
-        links = sorted({urljoin(url,a['href']) for a in tr.select('a[href]')})
+        links = sorted({urljoin(url, a.get('href')) for a in tr.iterfind('.//a[@href]')})
         ids = set()
         for link in links:
             parsed_link = urlsplit(link)
@@ -100,17 +119,21 @@ def parse_toba_calendar(raw, *, url):
             age_condition=values[5], sex_condition=values[6], distance_raw=values[7],
             surface_raw=values[8], field_size_raw=values[9], purse_raw=values[10],
             winner=values[11], reference_urls=links,
-            **evidence(raw,url)))
+            **proof))
     if not rows:
         raise ValueError('us_calendar_empty')
     return catalogue(rows)
 
 
-def _html(raw):
+def _complete_html(raw):
     value = raw.decode('utf-8-sig') if isinstance(raw, bytes) else str(raw)
     if not value.rstrip().lower().endswith('</html>'):
         raise ValueError('us_document_truncated')
-    return BeautifulSoup(value, 'lxml')
+    return value
+
+
+def _html(raw):
+    return BeautifulSoup(_complete_html(raw), 'lxml')
 
 
 def _del_mar_context(event):

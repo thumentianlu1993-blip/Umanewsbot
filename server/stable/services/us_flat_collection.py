@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from .us_source_collection import SourceStore, allowed_url
-from .us_racing_sources import parse_toba_calendar
+from .us_racing_sources import directory_root, directory_text, parse_toba_calendar
 from .us_flat_results import (VENUES, key, next_data, parse_chart, parse_sporting_life,
     parse_abr, parse_program_entries, supplement_programs, merge_result, sporting_schedule)
 
@@ -59,19 +59,26 @@ def race_key(name):
 
 
 def drf_directory(raw):
-    soup = BeautifulSoup(raw, 'lxml'); rows = []
-    for a in soup.select('a[href]'):
-        url = urljoin(DRF_INDEX, a['href'])
+    if not raw or not raw.strip():
+        raise ValueError('us_chart_directory_empty')
+    if isinstance(raw, bytes):
+        from bs4 import UnicodeDammit
+        raw = UnicodeDammit(raw, is_html=True).unicode_markup
+    root = directory_root(raw)
+    rows = []
+    for a in root.iterfind('.//a[@href]'):
+        url = urljoin(DRF_INDEX, a.get('href'))
         if '/displayChart.do?' not in url:
             continue
         if not flat_url_allowed(url):
             raise ValueError('us_chart_directory_url')
         m = re.search(r'/([A-Z]{2,3})(\d{4})(\d{2})(\d{2})(\d{2})\.pdf$', url)
-        tr = a.find_parent('tr'); cells = tr.find_all('td', recursive=False) if tr else []
-        if not m or len(cells) < 3 or cells[0].get_text(strip=True) != m[1]:
+        tr = next(a.iterancestors('tr'), None)
+        cells = tr.findall('td') if tr is not None else []
+        if not m or len(cells) < 3 or directory_text(cells[0], '') != m[1]:
             raise ValueError('us_chart_directory_row')
         day = date(int(m[2]), int(m[3]), int(m[4])).isoformat()
-        rows.append(dict(url=url, track=m[1], date=day, race_number=int(m[5]), name=cells[1].get_text(' ',strip=True)))
+        rows.append(dict(url=url, track=m[1], date=day, race_number=int(m[5]), name=directory_text(cells[1])))
     if not rows:
         raise ValueError('us_chart_directory_empty')
     if len({r['url'] for r in rows}) != len(rows):
