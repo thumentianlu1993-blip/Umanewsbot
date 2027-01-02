@@ -621,6 +621,13 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
     france_browser = bool(getattr(settings, 'FRANCE_BROWSER_URL', '') and urlsplit(url).hostname in {'www.geny.com','www.france-galop.com'})
     from .us_browser_transport import uses_browser
     us_browser = provider == 'us_racing' and uses_browser(url)
+    operator_document = False
+    if provider == 'us_racing':
+        from .us_operator_results import DAY_URL, operator_url
+        operator_document = operator_url(url)
+        if operator_document and (not getattr(settings, 'RACE_DATA_SYNC_US_OPERATOR_RESULTS_ENABLED', False)
+                                  or (re.fullmatch(DAY_URL, url) and not us_browser)):
+            raise JraFetchError('us_source_url_rejected')
     document_budget = 2 if browser and urlsplit(url).path.startswith('/JRADB/') else 1
     if us_browser:
         from .us_browser_transport import browser_document_budget
@@ -738,6 +745,8 @@ def _fetch_bounded_html(url, *, now, provider, region, validator, enabled, binar
             scope_key=scope_key, data_kind='result' if pdf_only else 'racecard', registry_digest=hashlib.sha256((provider+url).encode()).hexdigest(),
             run_id=secrets.token_hex(16), now=now, proposed_requests=document_budget,
             clock=timezone.now, sleeper=clock.sleep, fetcher=fetch, waiter_max_polls=0,
+            # 同一赛日多场复用一个赛场文档，失败也至少等待十五分钟。
+            **({'minimum_reuse_seconds':900} if operator_document else {}),
             **({'reserve_on_miss':reserve_single_document} if reserve_request else {}))
     except _ProviderSyncError as exc:
         raise failure or JraFetchError(exc.reason_code) from exc

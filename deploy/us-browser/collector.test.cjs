@@ -53,3 +53,33 @@ test('缺目录链接、403、假PDF、重定向、超限均拒绝，不返回�
  for(const opts of [{linked:false},{status:403},{type:'text/html'},{body:Buffer.from('<html>error</html>')},{final:URL},
    {length:2*1024*1024+1},{body:Buffer.alloc(2*1024*1024+1),length:0}])await assert.rejects(fakePdf(opts));
 });
+
+test('赛场结果页仅允许同一官方地址的一次页面数据加载',async()=>{
+ const day='https://www.gulfstreampark.com/racing-information/results/2026-12-26/';
+ const other=day.replace('gulfstreampark','santaanita');
+ for(const u of [day,other])assert.equal(validateUrl(u).href,u);
+ for(const u of [day+'?x=1',day+'#bad',day.replace('/results/','/api/'),day.replace('www.',''),day.replace('2026-12-26','bad')])assert.throws(()=>validateUrl(u));
+ let handler,reads=0;
+ async function perform(url,type,method,headers={}){
+  let outcome;
+  await handler({request:()=>({url:()=>url,resourceType:()=>type,method:()=>method,headers:()=>headers,
+       frame:()=>({parentFrame:()=>null})}),
+    abort:()=>{outcome='abort'},continue:()=>{outcome='continue'},
+    fetch:async opts=>{assert.equal(opts.maxRedirects,0);reads++;return {status:()=>200,
+      headers:()=>({'content-type':'text/x-component'}),body:async()=>Buffer.from('1:{"entriesApi":{},"racesApi":{},"trackApi":{}}')}},
+    fulfill:()=>{outcome='fulfilled'}});
+  return outcome;
+ }
+ const page={setDefaultTimeout(){},url:()=>day,title:async()=>'Racing',goto:async()=>{
+  await perform(day,'document','GET');
+  assert.equal(await perform(other,'fetch','POST',{'next-action':'abc'}),'abort');
+  assert.equal(await perform(day,'fetch','POST'),'abort');
+  assert.equal(await perform(day+'api','fetch','POST',{'next-action':'abc'}),'abort');
+  assert.equal(await perform(day,'fetch','POST',{'next-action':'abc'}),'fulfilled');
+  assert.equal(await perform(day,'fetch','POST',{'next-action':'abc'}),'abort');
+  return {status:()=>200};
+ }};
+ const chromium={launch:async()=>({newContext:async()=>({route:async(_,f)=>{handler=f},newPage:async()=>page}),close:async()=>{}})};
+ const answer=await collect(day,chromium);
+ assert.equal(reads,2);assert.equal(answer.document_requests,2);assert.match(answer.race_data,/entriesApi/);
+});
